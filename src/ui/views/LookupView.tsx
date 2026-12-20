@@ -24,6 +24,9 @@ export interface LookupViewProps {
   paymentAcceptance?: MerchantPaymentAcceptance;
   generalSpendExclusion?: GeneralSpendExclusion;
   walletCardCount: number;
+  unownedBestCombo?: PaymentCombo | null;
+  onOpenWallet?: () => void;
+  onLoadSampleWallet?: () => void;
 }
 
 function formatRatePercent(rate: number): string {
@@ -48,8 +51,12 @@ export function LookupView({
   paymentAcceptance,
   generalSpendExclusion,
   walletCardCount,
+  unownedBestCombo = null,
+  onOpenWallet,
+  onLoadSampleWallet,
 }: LookupViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [showUnownedBest, setShowUnownedBest] = useState(false);
 
   const searchResult = useMemo(
     () => searchScenarios(searchQuery, catalog),
@@ -90,6 +97,9 @@ export function LookupView({
   );
 
   const emptyStateMessage = (() => {
+    if (walletCardCount === 0) {
+      return '目前我的卡包尚未加入任何卡片。';
+    }
     if (isFilteredMethodUnsupportedByMerchant && paymentMethodFilter) {
       return `${activeScenario?.label ?? '此商家'}不支援「${PAYMENT_METHOD_LABELS[paymentMethodFilter]}」（商家收款限制）。`;
     }
@@ -101,6 +111,12 @@ export function LookupView({
     }
     return '目前卡包尚無符合此消費場景的推薦刷卡組合。';
   })();
+
+  const topOwnedRate = topCombos[0]?.effectiveReturnRate;
+  const unownedRateDelta =
+    unownedBestCombo && topOwnedRate !== undefined
+      ? unownedBestCombo.effectiveReturnRate - topOwnedRate
+      : null;
 
   return (
     <section aria-label="查回饋" className="space-y-6">
@@ -333,8 +349,30 @@ export function LookupView({
         )}
 
         {topCombos.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
-            {emptyStateMessage}
+          <div className="space-y-3 rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+            <p>{emptyStateMessage}</p>
+            {walletCardCount === 0 && (onOpenWallet || onLoadSampleWallet) && (
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {onOpenWallet && (
+                  <button
+                    type="button"
+                    onClick={onOpenWallet}
+                    className="min-h-10 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-slate-800 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+                  >
+                    前往我的卡包
+                  </button>
+                )}
+                {onLoadSampleWallet && (
+                  <button
+                    type="button"
+                    onClick={onLoadSampleWallet}
+                    className="min-h-10 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                  >
+                    載入範例卡包
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <ol aria-label="推薦刷卡組合前三名" className="space-y-3">
@@ -407,6 +445,87 @@ export function LookupView({
               );
             })}
           </ol>
+        )}
+      </div>
+
+      <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={showUnownedBest}
+          onClick={() => setShowUnownedBest((prev) => !prev)}
+          className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800/80"
+        >
+          <span>也看看未持有卡片的目錄最佳解</span>
+          <span
+            aria-hidden="true"
+            className={
+              showUnownedBest
+                ? 'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full bg-emerald-600 transition dark:bg-emerald-400'
+                : 'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full bg-slate-300 transition dark:bg-slate-700'
+            }
+          >
+            <span
+              className={
+                showUnownedBest
+                  ? 'inline-block h-4 w-4 translate-x-6 rounded-full bg-white shadow-xs transition dark:bg-slate-950'
+                  : 'inline-block h-4 w-4 translate-x-1 rounded-full bg-white shadow-xs transition dark:bg-slate-200'
+              }
+            />
+          </span>
+        </button>
+
+        {showUnownedBest && (
+          <section
+            aria-label="未持有卡片目錄最佳解"
+            className="rounded-2xl border border-dashed border-slate-300 bg-slate-100/70 p-4 dark:border-slate-700 dark:bg-slate-900/60"
+          >
+            {unownedBestCombo ? (
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center rounded-md bg-slate-200 px-2 py-0.5 text-[11px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                      未持有・目錄最佳解
+                    </span>
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      {unownedBestCombo.issuer}
+                    </span>
+                    {unownedRateDelta !== null && unownedRateDelta > 0 && (
+                      <span className="inline-flex items-center rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                        高於卡包第 1 名 +{unownedRateDelta.toFixed(1)}%
+                      </span>
+                    )}
+                  </div>
+
+                  <h3 className="truncate text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                    {unownedBestCombo.cardName}
+                  </h3>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <span className="inline-flex items-center rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs dark:bg-slate-800 dark:text-slate-200">
+                      {PAYMENT_METHOD_LABELS[unownedBestCombo.paymentMethod]}
+                    </span>
+                    <span className="inline-flex items-center rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                      {unownedBestCombo.currencyName}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="shrink-0 text-right">
+                  <div className="font-mono text-2xl font-bold tracking-tight tabular-nums text-slate-800 dark:text-slate-200">
+                    {formatRatePercent(unownedBestCombo.effectiveReturnRate)}
+                  </div>
+                  <div className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                    折合等值回饋率
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <p className="text-center text-xs text-slate-600 dark:text-slate-400">
+                卡片目錄中目前沒有其他未持有卡片適用於此消費場景。
+              </p>
+            )}
+          </section>
         )}
       </div>
     </section>

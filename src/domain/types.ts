@@ -111,6 +111,11 @@ export type RewardLayer = 'base' | 'bonus';
 
 export type BonusMode = 'additive' | 'replace';
 
+export interface RuleValidity {
+  validFrom?: string;
+  validTo?: string;
+}
+
 export interface RewardRule {
   id: string;
   label: string;
@@ -126,6 +131,15 @@ export interface RewardRule {
   excludedMerchantIds?: string[];
   excludedCategories?: SpendCategory[];
   appliesToExcludedSpend?: boolean;
+  validity?: RuleValidity;
+}
+
+export interface CardValiditySummary {
+  summaryText: string;
+  earliestValidFrom?: string;
+  earliestValidTo?: string;
+  latestValidTo?: string;
+  hasExpiredRule: boolean;
 }
 
 export interface CardDefinition {
@@ -149,6 +163,11 @@ export interface CardCatalog {
 
 export interface Wallet {
   cardIds: string[];
+}
+
+export interface WalletState {
+  wallet: Wallet;
+  isInitialized: boolean;
 }
 
 export interface StorageAdapter {
@@ -186,6 +205,7 @@ export interface PaymentCombo {
 export interface EvaluateRewardsResult {
   scenario: SpendingScenario;
   topCombos: PaymentCombo[];
+  unownedBestCombo?: PaymentCombo | null;
   resolvedMerchant?: Merchant;
   paymentAcceptance?: MerchantPaymentAcceptance;
   generalSpendExclusion?: GeneralSpendExclusion;

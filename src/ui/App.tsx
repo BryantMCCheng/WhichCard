@@ -1,22 +1,27 @@
 import { Moon, Search, Settings, Sun, Wallet as WalletIcon } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { SAMPLE_WALLET, SEED_CARD_CATALOG } from '../data';
 import {
   evaluateRewards,
   getChannelPaymentMethods,
   getQuickShortcuts,
+  loadWalletState,
   merchantToScenario,
+  resolveSampleWallet,
+  saveWalletState,
+  toggleCardInWallet,
   type CardCatalog,
   type Clock,
   type PaymentMethod,
   type SpendingScenario,
   type StorageAdapter,
-  type Wallet,
+  type WalletState,
 } from '../domain';
 import { createBrowserStorage, createSystemClock } from './adapters';
 import { useHashView, type AppView } from './useHashView';
 import { useTheme } from './useTheme';
 import { LookupView } from './views/LookupView';
+import { OnboardingView } from './views/OnboardingView';
 import { SettingsView } from './views/SettingsView';
 import { WalletView } from './views/WalletView';
 
@@ -59,22 +64,52 @@ export function App({
     toggleLightDark,
   } = useTheme(storage);
 
-  const wallet: Wallet = useMemo(() => {
-    const availableCardIds = new Set(catalog.cards.map((card) => card.id));
-    const sampleIdsInCatalog = SAMPLE_WALLET.cardIds.filter((id) =>
-      availableCardIds.has(id),
-    );
-    return {
-      cardIds:
-        sampleIdsInCatalog.length > 0
-          ? sampleIdsInCatalog
-          : catalog.cards.map((card) => card.id),
-    };
-  }, [catalog]);
+  const [walletState, setWalletState] = useState<WalletState>(() =>
+    loadWalletState(storage),
+  );
 
-  const walletCards = useMemo(() => {
+  const persistWalletState = useCallback(
+    (nextState: WalletState) => {
+      setWalletState(nextState);
+      saveWalletState(storage, nextState);
+    },
+    [storage],
+  );
+
+  const handleCompleteOnboarding = useCallback(
+    (cardIds: string[]) => {
+      persistWalletState({
+        wallet: { cardIds },
+        isInitialized: true,
+      });
+    },
+    [persistWalletState],
+  );
+
+  const handleLoadSampleWallet = useCallback(() => {
+    const sampleWallet = resolveSampleWallet(catalog, SAMPLE_WALLET.cardIds);
+    persistWalletState({
+      wallet: sampleWallet,
+      isInitialized: true,
+    });
+  }, [catalog, persistWalletState]);
+
+  const handleToggleWalletCard = useCallback(
+    (cardId: string) => {
+      const nextWallet = toggleCardInWallet(walletState.wallet, cardId);
+      persistWalletState({
+        wallet: nextWallet,
+        isInitialized: true,
+      });
+    },
+    [persistWalletState, walletState.wallet],
+  );
+
+  const wallet = walletState.wallet;
+
+  const ownedCatalogCardCount = useMemo(() => {
     const walletSet = new Set(wallet.cardIds);
-    return catalog.cards.filter((card) => walletSet.has(card.id));
+    return catalog.cards.filter((card) => walletSet.has(card.id)).length;
   }, [catalog.cards, wallet.cardIds]);
 
   const quickShortcuts = useMemo(
@@ -194,7 +229,15 @@ export function App({
       </nav>
 
       <main className="mx-auto max-w-3xl px-4 pt-5 pb-24 md:pb-10">
-        {activeView === 'lookup' && (
+        {activeView === 'lookup' && !walletState.isInitialized && (
+          <OnboardingView
+            catalog={catalog}
+            clock={clock}
+            onCompleteSelection={handleCompleteOnboarding}
+            onLoadSampleWallet={handleLoadSampleWallet}
+          />
+        )}
+        {activeView === 'lookup' && walletState.isInitialized && (
           <LookupView
             catalog={catalog}
             quickShortcuts={quickShortcuts}
@@ -205,10 +248,21 @@ export function App({
             topCombos={evaluation?.topCombos ?? []}
             paymentAcceptance={evaluation?.paymentAcceptance}
             generalSpendExclusion={evaluation?.generalSpendExclusion}
-            walletCardCount={wallet.cardIds.length}
+            walletCardCount={ownedCatalogCardCount}
+            unownedBestCombo={evaluation?.unownedBestCombo ?? null}
+            onOpenWallet={() => setActiveView('wallet')}
+            onLoadSampleWallet={handleLoadSampleWallet}
           />
         )}
-        {activeView === 'wallet' && <WalletView cards={walletCards} />}
+        {activeView === 'wallet' && (
+          <WalletView
+            catalog={catalog}
+            clock={clock}
+            walletCardIds={wallet.cardIds}
+            onToggleCard={handleToggleWalletCard}
+            onLoadSampleWallet={handleLoadSampleWallet}
+          />
+        )}
         {activeView === 'settings' && (
           <SettingsView
             themePreference={themePreference}

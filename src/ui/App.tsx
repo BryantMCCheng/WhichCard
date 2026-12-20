@@ -75,6 +75,14 @@ export function App({
   const [selectedScenarioId, setSelectedScenarioId] = useState<string>(
     () => catalog.scenarios[0]?.id ?? '',
   );
+  const [spendAmountInput, setSpendAmountInput] = useState<string>('');
+
+  const parsedSpendAmount = useMemo(() => {
+    const cleaned = spendAmountInput.replace(/,/g, '').trim();
+    if (!cleaned) return undefined;
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+  }, [spendAmountInput]);
 
   const activeScenario = useMemo(
     () =>
@@ -92,8 +100,9 @@ export function App({
       catalog,
       wallet,
       clock,
+      spendAmount: parsedSpendAmount,
     });
-  }, [activeScenario, catalog, wallet, clock]);
+  }, [activeScenario, catalog, wallet, clock, parsedSpendAmount]);
 
   return (
     <div
@@ -164,6 +173,9 @@ export function App({
             scenarios={catalog.scenarios}
             selectedScenarioId={activeScenario?.id ?? ''}
             onSelectScenario={setSelectedScenarioId}
+            spendAmountInput={spendAmountInput}
+            onChangeSpendAmountInput={setSpendAmountInput}
+            evaluatedSpendAmount={evaluation?.spendAmount}
             topCombos={evaluation?.topCombos ?? []}
             walletCardCount={wallet.cardIds.length}
           />

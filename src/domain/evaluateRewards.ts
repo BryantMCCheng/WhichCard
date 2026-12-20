@@ -138,6 +138,13 @@ function evaluateCardPaymentMethod(
   };
 }
 
+function comparePaymentCombos(a: PaymentCombo, b: PaymentCombo): number {
+  if (b.effectiveReturnRate !== a.effectiveReturnRate) {
+    return b.effectiveReturnRate - a.effectiveReturnRate;
+  }
+  return a.cardId.localeCompare(b.cardId);
+}
+
 export function evaluateRewards(
   input: EvaluateRewardsInput,
 ): EvaluateRewardsResult {
@@ -147,13 +154,10 @@ export function evaluateRewards(
     catalog.currencies.map((currency) => [currency.id, currency]),
   );
 
-  const bestComboPerCard: PaymentCombo[] = [];
+  const ownedBestPerCard: PaymentCombo[] = [];
+  const unownedBestPerCard: PaymentCombo[] = [];
 
   for (const card of catalog.cards) {
-    if (!walletIdSet.has(card.id)) {
-      continue;
-    }
-
     let bestForCard: PaymentCombo | null = null;
     for (const paymentMethod of card.supportedPaymentMethods) {
       if (!isPaymentMethodCompatible(paymentMethod, scenario.channel)) {
@@ -178,19 +182,20 @@ export function evaluateRewards(
     }
 
     if (bestForCard) {
-      bestComboPerCard.push(bestForCard);
+      if (walletIdSet.has(card.id)) {
+        ownedBestPerCard.push(bestForCard);
+      } else {
+        unownedBestPerCard.push(bestForCard);
+      }
     }
   }
 
-  const sorted = bestComboPerCard.sort((a, b) => {
-    if (b.effectiveReturnRate !== a.effectiveReturnRate) {
-      return b.effectiveReturnRate - a.effectiveReturnRate;
-    }
-    return a.cardId.localeCompare(b.cardId);
-  });
+  const sortedOwned = ownedBestPerCard.sort(comparePaymentCombos);
+  const sortedUnowned = unownedBestPerCard.sort(comparePaymentCombos);
 
   return {
     scenario,
-    topCombos: sorted.slice(0, topN),
+    topCombos: sortedOwned.slice(0, topN),
+    unownedBestCombo: sortedUnowned[0] ?? null,
   };
 }

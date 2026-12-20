@@ -24,7 +24,9 @@ export {
 } from './walletState';
 export { PAYMENT_METHOD_LABELS, SPEND_CATEGORY_LABELS } from './types';
 export type {
+  AlternativePaymentCombo,
   BonusMode,
+  CapPeriod,
   CardCatalog,
   CardDefinition,
   CardQualification,
@@ -38,10 +40,12 @@ export type {
   MerchantPaymentAcceptance,
   PaymentCombo,
   PaymentMethod,
+  RewardCap,
   RewardCurrency,
   RewardCurrencyId,
   RewardLayer,
   RewardRule,
+  RuleBreakdown,
   RuleValidity,
   ScenarioSearchMatch,
   ScenarioSearchResult,
@@ -51,6 +55,7 @@ export type {
   SpendRegion,
   StorageAdapter,
   SwitchablePlan,
+  UnmetMinSpendRule,
   Wallet,
   WalletState,
 } from './types';

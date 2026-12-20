@@ -152,6 +152,14 @@ export function App({
     () => getQuickShortcuts(catalog),
     [catalog],
   );
+  const [spendAmountInput, setSpendAmountInput] = useState<string>('');
+
+  const parsedSpendAmount = useMemo(() => {
+    const cleaned = spendAmountInput.replace(/,/g, '').trim();
+    if (!cleaned) return undefined;
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+  }, [spendAmountInput]);
 
   const [selectedScenario, setSelectedScenario] = useState<
     SpendingScenario | undefined
@@ -197,9 +205,17 @@ export function App({
       catalog,
       wallet,
       clock,
+      spendAmount: parsedSpendAmount,
       paymentMethodFilter,
     });
-  }, [activeScenario, catalog, wallet, clock, paymentMethodFilter]);
+  }, [
+    activeScenario,
+    catalog,
+    wallet,
+    clock,
+    parsedSpendAmount,
+    paymentMethodFilter,
+  ]);
 
   return (
     <div
@@ -279,6 +295,9 @@ export function App({
             quickShortcuts={quickShortcuts}
             activeScenario={activeScenario}
             onSelectScenario={handleSelectScenario}
+            spendAmountInput={spendAmountInput}
+            onChangeSpendAmountInput={setSpendAmountInput}
+            evaluatedSpendAmount={evaluation?.spendAmount}
             paymentMethodFilter={paymentMethodFilter}
             onSelectPaymentMethodFilter={setPaymentMethodFilter}
             topCombos={evaluation?.topCombos ?? []}

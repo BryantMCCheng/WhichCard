@@ -105,6 +105,7 @@ export interface RewardCurrency {
   name: string;
   defaultTwdValue: number;
   unitLabel: string;
+  isCashEquivalent?: boolean;
 }
 
 export type RewardLayer = 'base' | 'bonus';
@@ -131,6 +132,18 @@ export interface ForeignTransactionFeeInfo {
   ratePercent: number;
 }
 
+export type CapPeriod =
+  | 'per_transaction'
+  | 'monthly'
+  | 'quarterly'
+  | 'yearly'
+  | 'campaign';
+
+export interface RewardCap {
+  amount: number;
+  period?: CapPeriod;
+}
+
 export interface RuleValidity {
   validFrom?: string;
   validTo?: string;
@@ -141,8 +154,12 @@ export interface RewardRule {
   label: string;
   layer: RewardLayer;
   bonusMode?: BonusMode;
+  exclusiveGroup?: string;
   ratePercent: number;
   currencyId: RewardCurrencyId;
+  rewardCap?: RewardCap;
+  minSpendTwd?: number;
+  switchablePlanId?: string;
   categories?: SpendCategory[];
   regions?: SpendRegion[];
   channels?: SpendChannel[];
@@ -215,7 +232,59 @@ export interface EvaluateRewardsInput {
   valuations?: Record<string, number>;
   clock?: Clock;
   topN?: number;
+  spendAmount?: number;
   paymentMethodFilter?: PaymentMethod | null;
+}
+
+export interface RuleBreakdown {
+  ruleId: string;
+  label: string;
+  layer: RewardLayer;
+  bonusMode?: BonusMode;
+  exclusiveGroup?: string;
+  ratePercent: number;
+  effectiveRatePercent: number;
+  currencyId: RewardCurrencyId;
+  currencyName: string;
+  currencyUnitLabel: string;
+  rewardCap?: RewardCap;
+  spendCeilingTwd: number | null;
+  minSpendTwd?: number;
+  appliedSpendTwd?: number;
+  estimatedRewardUnits?: number;
+  estimatedRewardTwd?: number;
+  isCapped: boolean;
+  isOverflowFromReplace?: boolean;
+}
+
+export interface UnmetMinSpendRule {
+  ruleId: string;
+  label: string;
+  ratePercent: number;
+  effectiveRatePercent: number;
+  minSpendTwd: number;
+  shortfallTwd: number;
+}
+
+export interface AlternativePaymentCombo {
+  paymentMethod: PaymentMethod;
+  effectiveReturnRate: number;
+  headlineReturnRate: number;
+  estimatedRewardTwd?: number;
+  currencyId: RewardCurrencyId;
+  currencyName: string;
+  spendCeilingTwd: number | null;
+  matchedRuleIds: string[];
+  ruleBreakdowns: RuleBreakdown[];
+  unmetMinSpendRules: UnmetMinSpendRule[];
+  requiresSwitchablePlan: boolean;
+  switchablePlanId?: string;
+  switchablePlanName?: string;
+  foreignTransactionFeePercent: number;
+  foreignTransactionFee?: ForeignTransactionFeeInfo;
+  hasExpiredRules?: boolean;
+  expiredRuleIds?: string[];
+  generalSpendExcluded?: boolean;
 }
 
 export interface PaymentCombo {
@@ -224,11 +293,19 @@ export interface PaymentCombo {
   issuer: string;
   paymentMethod: PaymentMethod;
   effectiveReturnRate: number;
+  headlineReturnRate: number;
+  estimatedRewardTwd?: number;
   currencyId: RewardCurrencyId;
   currencyName: string;
+  spendCeilingTwd: number | null;
   matchedRuleIds: string[];
+  ruleBreakdowns: RuleBreakdown[];
+  unmetMinSpendRules: UnmetMinSpendRule[];
+  otherPaymentMethods: AlternativePaymentCombo[];
+  requiresSwitchablePlan: boolean;
   switchablePlanId?: string;
   switchablePlanName?: string;
+  foreignTransactionFeePercent: number;
   foreignTransactionFee?: ForeignTransactionFeeInfo;
   hasExpiredRules?: boolean;
   expiredRuleIds?: string[];
@@ -237,6 +314,7 @@ export interface PaymentCombo {
 
 export interface EvaluateRewardsResult {
   scenario: SpendingScenario;
+  spendAmount?: number;
   topCombos: PaymentCombo[];
   unownedBestCombo?: PaymentCombo | null;
   resolvedMerchant?: Merchant;

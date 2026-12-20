@@ -1,5 +1,6 @@
 import { resolveCardQualifications } from './qualifications';
 import type {
+  AlternativePaymentCombo,
   CardDefinition,
   EvaluateRewardsInput,
   EvaluateRewardsResult,
@@ -9,11 +10,14 @@ import type {
   PaymentMethod,
   RewardCurrency,
   RewardRule,
+  RuleBreakdown,
   SpendChannel,
   SpendingScenario,
   SwitchablePlan,
+  UnmetMinSpendRule,
 } from './types';
 
+const DEFAULT_EXCLUSIVE_GROUP = '__default__';
 const DEFAULT_FOREIGN_TRANSACTION_FEE_PERCENT = 1.5;
 
 const DEFAULT_FOREIGN_FEE_WAIVED_PAYMENT_METHODS: readonly PaymentMethod[] = [
@@ -22,6 +26,34 @@ const DEFAULT_FOREIGN_FEE_WAIVED_PAYMENT_METHODS: readonly PaymentMethod[] = [
 ];
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+const PAYMENT_METHOD_CHANNELS: Record<PaymentMethod, readonly SpendChannel[]> = {
+  physical_card: ['in_person'],
+  online_card: ['online'],
+  apple_pay: ['in_person', 'online'],
+  google_pay: ['in_person', 'online'],
+  line_pay: ['in_person', 'online'],
+  jkopay: ['in_person', 'online'],
+  pxpay: ['in_person'],
+};
+
+const PHYSICAL_TERMINAL_PAYMENT_METHODS: ReadonlySet<PaymentMethod> = new Set([
+  'physical_card',
+  'apple_pay',
+  'google_pay',
+]);
+
+function roundRate(rate: number): number {
+  return Math.round(rate * 10000) / 10000;
+}
+
+function roundTwd(amount: number): number {
+  return Math.round(amount * 100) / 100;
+}
+
+function roundUnits(units: number): number {
+  return Math.round(units * 100) / 100;
+}
 
 function toUtcDateString(date: Date): string {
   if (Number.isNaN(date.getTime())) {
@@ -45,24 +77,49 @@ function isRuleExpired(rule: RewardRule, currentIsoDate: string): boolean {
   return currentIsoDate > parsed.toISOString().slice(0, 10);
 }
 
-const PAYMENT_METHOD_CHANNELS: Record<PaymentMethod, readonly SpendChannel[]> = {
-  physical_card: ['in_person'],
-  online_card: ['online'],
-  apple_pay: ['in_person', 'online'],
-  google_pay: ['in_person', 'online'],
-  line_pay: ['in_person', 'online'],
-  jkopay: ['in_person', 'online'],
-  pxpay: ['in_person'],
-};
+function getRulePlanId(rule: RewardRule): string | undefined {
+  return rule.planId ?? rule.switchablePlanId;
+}
 
-const PHYSICAL_TERMINAL_PAYMENT_METHODS: ReadonlySet<PaymentMethod> = new Set([
-  'physical_card',
-  'apple_pay',
-  'google_pay',
-]);
+function getCardSwitchablePlans(card: CardDefinition): SwitchablePlan[] {
+  const planMap = new Map<string, SwitchablePlan>();
+  for (const plan of card.switchablePlans ?? []) {
+    planMap.set(plan.id, plan);
+  }
+  for (const rule of card.rules) {
+    const planId = getRulePlanId(rule);
+    if (planId && !planMap.has(planId)) {
+      planMap.set(planId, { id: planId, name: planId });
+    }
+  }
+  return Array.from(planMap.values());
+}
 
-function roundRate(rate: number): number {
-  return Math.round(rate * 10000) / 10000;
+function getSpendCeilingTwd(rule: RewardRule): number | null {
+  if (!rule.rewardCap || rule.ratePercent <= 0) {
+    return null;
+  }
+  const capAmount = Math.max(0, rule.rewardCap.amount);
+  return roundTwd((capAmount * 100) / rule.ratePercent);
+}
+
+function ceilingForCompare(ceiling: number | null): number {
+  return ceiling === null ? Number.POSITIVE_INFINITY : ceiling;
+}
+
+function computeComboSpendCeiling(breakdowns: RuleBreakdown[]): number | null {
+  let minCeiling: number | null = null;
+  for (const b of breakdowns) {
+    if (b.isOverflowFromReplace) {
+      continue;
+    }
+    if (b.spendCeilingTwd !== null) {
+      if (minCeiling === null || b.spendCeilingTwd < minCeiling) {
+        minCeiling = b.spendCeilingTwd;
+      }
+    }
+  }
+  return minCeiling;
 }
 
 function isPaymentMethodCompatible(
@@ -115,7 +172,8 @@ function matchesRule(
   activePlanId: string | undefined,
   activeQualifications: ReadonlySet<string>,
 ): boolean {
-  if (rule.planId && rule.planId !== activePlanId) {
+  const rulePlanId = getRulePlanId(rule);
+  if (rulePlanId && rulePlanId !== activePlanId) {
     return false;
   }
   if (
@@ -169,17 +227,21 @@ function getCurrencyTwdValue(
   return currencyMap.get(currencyId)?.defaultTwdValue ?? 1;
 }
 
-function getCardSwitchablePlans(card: CardDefinition): SwitchablePlan[] {
-  const planMap = new Map<string, SwitchablePlan>();
-  for (const plan of card.switchablePlans ?? []) {
-    planMap.set(plan.id, plan);
+function isCurrencyCashEquivalent(
+  currencyId: string,
+  currencyMap: Map<string, RewardCurrency>,
+): boolean {
+  const currency = currencyMap.get(currencyId);
+  if (currency?.isCashEquivalent !== undefined) {
+    return currency.isCashEquivalent;
   }
-  for (const rule of card.rules) {
-    if (rule.planId && !planMap.has(rule.planId)) {
-      planMap.set(rule.planId, { id: rule.planId, name: rule.planId });
-    }
+  if (currencyId === 'cashback') {
+    return true;
   }
-  return Array.from(planMap.values());
+  if (currencyId === 'miles') {
+    return false;
+  }
+  return (currency?.defaultTwdValue ?? 1) === 1;
 }
 
 function resolveForeignTransactionFee(
@@ -223,31 +285,6 @@ function resolveForeignTransactionFee(
   };
 }
 
-function compareCombos(a: PaymentCombo, b: PaymentCombo): number {
-  if (b.effectiveReturnRate !== a.effectiveReturnRate) {
-    return b.effectiveReturnRate - a.effectiveReturnRate;
-  }
-  const aRequiresPlan = a.switchablePlanId ? 1 : 0;
-  const bRequiresPlan = b.switchablePlanId ? 1 : 0;
-  if (aRequiresPlan !== bRequiresPlan) {
-    return aRequiresPlan - bRequiresPlan;
-  }
-  const aForeignFee = a.foreignTransactionFee?.ratePercent ?? 0;
-  const bForeignFee = b.foreignTransactionFee?.ratePercent ?? 0;
-  if (aForeignFee !== bForeignFee) {
-    return aForeignFee - bForeignFee;
-  }
-  return 0;
-}
-
-function comparePaymentCombos(a: PaymentCombo, b: PaymentCombo): number {
-  const cmp = compareCombos(a, b);
-  if (cmp !== 0) {
-    return cmp;
-  }
-  return a.cardId.localeCompare(b.cardId);
-}
-
 function isGeneralSpendExcludedForPayment(
   scenario: SpendingScenario,
   paymentMethod: PaymentMethod,
@@ -286,6 +323,209 @@ function isDedicatedRuleForExcludedSpend(
   return false;
 }
 
+function buildRuleBreakdown(
+  rule: RewardRule,
+  currencyMap: Map<string, RewardCurrency>,
+  valuations?: Record<string, number>,
+  spendForRule?: number,
+  isOverflowFromReplace?: boolean,
+): RuleBreakdown {
+  const twdValue = getCurrencyTwdValue(rule.currencyId, currencyMap, valuations);
+  const currency = currencyMap.get(rule.currencyId);
+  const spendCeilingTwd = getSpendCeilingTwd(rule);
+  const effectiveRatePercent = roundRate(rule.ratePercent * twdValue);
+
+  if (spendForRule === undefined) {
+    return {
+      ruleId: rule.id,
+      label: rule.label,
+      layer: rule.layer,
+      bonusMode: rule.layer === 'bonus' ? (rule.bonusMode ?? 'additive') : undefined,
+      exclusiveGroup: rule.exclusiveGroup,
+      ratePercent: rule.ratePercent,
+      effectiveRatePercent,
+      currencyId: rule.currencyId,
+      currencyName: currency?.name ?? rule.currencyId,
+      currencyUnitLabel: currency?.unitLabel ?? '元',
+      rewardCap: rule.rewardCap,
+      spendCeilingTwd,
+      minSpendTwd: rule.minSpendTwd,
+      isCapped: false,
+      ...(isOverflowFromReplace ? { isOverflowFromReplace: true } : {}),
+    };
+  }
+
+  const rawUnits = (spendForRule * rule.ratePercent) / 100;
+  const isCapped =
+    rule.rewardCap !== undefined && rawUnits > rule.rewardCap.amount + 1e-9;
+  const earnedUnits = isCapped ? rule.rewardCap!.amount : rawUnits;
+  const appliedSpendTwd =
+    isCapped && spendCeilingTwd !== null
+      ? Math.min(spendForRule, spendCeilingTwd)
+      : roundTwd(spendForRule);
+  const estimatedRewardTwd = roundTwd(earnedUnits * twdValue);
+
+  return {
+    ruleId: rule.id,
+    label: rule.label,
+    layer: rule.layer,
+    bonusMode: rule.layer === 'bonus' ? (rule.bonusMode ?? 'additive') : undefined,
+    exclusiveGroup: rule.exclusiveGroup,
+    ratePercent: rule.ratePercent,
+    effectiveRatePercent,
+    currencyId: rule.currencyId,
+    currencyName: currency?.name ?? rule.currencyId,
+    currencyUnitLabel: currency?.unitLabel ?? '元',
+    rewardCap: rule.rewardCap,
+    spendCeilingTwd,
+    minSpendTwd: rule.minSpendTwd,
+    appliedSpendTwd,
+    estimatedRewardUnits: roundUnits(earnedUnits),
+    estimatedRewardTwd,
+    isCapped,
+    ...(isOverflowFromReplace ? { isOverflowFromReplace: true } : {}),
+  };
+}
+
+function getRuleScore(
+  rule: RewardRule,
+  currencyMap: Map<string, RewardCurrency>,
+  valuations?: Record<string, number>,
+  spendAmount?: number,
+): number {
+  const breakdown = buildRuleBreakdown(rule, currencyMap, valuations, spendAmount);
+  return spendAmount !== undefined
+    ? (breakdown.estimatedRewardTwd ?? 0)
+    : breakdown.effectiveRatePercent;
+}
+
+interface CandidatePlan {
+  rules: RewardRule[];
+  breakdowns: RuleBreakdown[];
+  headlineReturnRate: number;
+  effectiveReturnRate: number;
+  estimatedRewardTwd?: number;
+  spendCeilingTwd: number | null;
+  requiresSwitchablePlan: boolean;
+  switchablePlanId?: string;
+  switchablePlanName?: string;
+  isCashEquivalent: boolean;
+}
+
+function isBetterRule(
+  candidate: RewardRule,
+  best: RewardRule,
+  currencyMap: Map<string, RewardCurrency>,
+  valuations?: Record<string, number>,
+  spendAmount?: number,
+): boolean {
+  const candScore = getRuleScore(candidate, currencyMap, valuations, spendAmount);
+  const bestScore = getRuleScore(best, currencyMap, valuations, spendAmount);
+  if (candScore !== bestScore) {
+    return candScore > bestScore;
+  }
+  const candCeiling = ceilingForCompare(getSpendCeilingTwd(candidate));
+  const bestCeiling = ceilingForCompare(getSpendCeilingTwd(best));
+  if (candCeiling !== bestCeiling) {
+    return candCeiling > bestCeiling;
+  }
+  const candSwitch = Boolean(getRulePlanId(candidate));
+  const bestSwitch = Boolean(getRulePlanId(best));
+  if (candSwitch !== bestSwitch) {
+    return !candSwitch;
+  }
+  const candCash = isCurrencyCashEquivalent(candidate.currencyId, currencyMap);
+  const bestCash = isCurrencyCashEquivalent(best.currencyId, currencyMap);
+  if (candCash !== bestCash) {
+    return candCash;
+  }
+  return false;
+}
+
+function isBetterCandidate(
+  candidate: CandidatePlan,
+  best: CandidatePlan | null,
+): boolean {
+  if (!best) return true;
+  const candPrimary = candidate.estimatedRewardTwd ?? candidate.effectiveReturnRate;
+  const bestPrimary = best.estimatedRewardTwd ?? best.effectiveReturnRate;
+  if (candPrimary !== bestPrimary) {
+    return candPrimary > bestPrimary;
+  }
+  const candCeiling = ceilingForCompare(candidate.spendCeilingTwd);
+  const bestCeiling = ceilingForCompare(best.spendCeilingTwd);
+  if (candCeiling !== bestCeiling) {
+    return candCeiling > bestCeiling;
+  }
+  if (candidate.requiresSwitchablePlan !== best.requiresSwitchablePlan) {
+    return !candidate.requiresSwitchablePlan;
+  }
+  if (candidate.isCashEquivalent !== best.isCashEquivalent) {
+    return candidate.isCashEquivalent;
+  }
+  return false;
+}
+
+function isComboCashEquivalent(
+  combo: AlternativePaymentCombo,
+  currencyMap: Map<string, RewardCurrency>,
+): boolean {
+  if (combo.ruleBreakdowns.length > 0) {
+    return combo.ruleBreakdowns.every((b) =>
+      isCurrencyCashEquivalent(b.currencyId, currencyMap),
+    );
+  }
+  return isCurrencyCashEquivalent(combo.currencyId, currencyMap);
+}
+
+function compareCombos(
+  a: AlternativePaymentCombo,
+  b: AlternativePaymentCombo,
+  currencyMap: Map<string, RewardCurrency>,
+): number {
+  const aPrimary = a.estimatedRewardTwd ?? a.effectiveReturnRate;
+  const bPrimary = b.estimatedRewardTwd ?? b.effectiveReturnRate;
+  if (bPrimary !== aPrimary) {
+    return bPrimary - aPrimary;
+  }
+
+  // 1. 無上限／封頂金額較高
+  const aCeiling = ceilingForCompare(a.spendCeilingTwd);
+  const bCeiling = ceilingForCompare(b.spendCeilingTwd);
+  if (bCeiling !== aCeiling) {
+    return bCeiling - aCeiling;
+  }
+
+  // 2. 免切換方案
+  if (a.requiresSwitchablePlan !== b.requiresSwitchablePlan) {
+    return a.requiresSwitchablePlan ? 1 : -1;
+  }
+
+  // 3. 現金／等值點數優先
+  const aCash = isComboCashEquivalent(a, currencyMap);
+  const bCash = isComboCashEquivalent(b, currencyMap);
+  if (aCash !== bCash) {
+    return aCash ? -1 : 1;
+  }
+
+  // 4. 免國外交易手續費
+  if (a.foreignTransactionFeePercent !== b.foreignTransactionFeePercent) {
+    return a.foreignTransactionFeePercent - b.foreignTransactionFeePercent;
+  }
+
+  return 0;
+}
+
+function comparePaymentCombos(
+  a: PaymentCombo,
+  b: PaymentCombo,
+  currencyMap: Map<string, RewardCurrency>,
+): number {
+  const cmp = compareCombos(a, b, currencyMap);
+  if (cmp !== 0) return cmp;
+  return a.cardId.localeCompare(b.cardId);
+}
+
 function evaluateCardPaymentMethodForPlan(
   card: CardDefinition,
   paymentMethod: PaymentMethod,
@@ -295,7 +535,8 @@ function evaluateCardPaymentMethodForPlan(
   activeQualifications: ReadonlySet<string>,
   currentIsoDate: string,
   valuations?: Record<string, number>,
-): PaymentCombo | null {
+  spendAmount?: number,
+): AlternativePaymentCombo | null {
   const rawMatched = card.rules.filter((rule) =>
     matchesRule(
       rule,
@@ -333,117 +574,299 @@ function evaluateCardPaymentMethodForPlan(
       fallbackRule,
       [],
     );
-    const excludedCombo: PaymentCombo = {
-      cardId: card.id,
-      cardName: card.name,
-      issuer: card.issuer,
+    return {
       paymentMethod,
       effectiveReturnRate: 0,
+      headlineReturnRate: 0,
+      ...(spendAmount !== undefined ? { estimatedRewardTwd: 0 } : {}),
       currencyId: fallbackCurrencyId,
       currencyName: fallbackCurrency?.name ?? fallbackCurrencyId,
+      spendCeilingTwd: null,
       matchedRuleIds: [],
+      ruleBreakdowns: [],
+      unmetMinSpendRules: [],
+      requiresSwitchablePlan: false,
+      foreignTransactionFeePercent: foreignTransactionFee?.ratePercent ?? 0,
+      ...(foreignTransactionFee ? { foreignTransactionFee } : {}),
+      hasExpiredRules: false,
+      expiredRuleIds: [],
       generalSpendExcluded: true,
+    };
+  }
+
+  const eligible: RewardRule[] = [];
+  const unmetMinSpendRules: UnmetMinSpendRule[] = [];
+  for (const rule of matched) {
+    if (
+      spendAmount !== undefined &&
+      rule.minSpendTwd !== undefined &&
+      spendAmount < rule.minSpendTwd
+    ) {
+      const twdValue = getCurrencyTwdValue(rule.currencyId, currencyMap, valuations);
+      unmetMinSpendRules.push({
+        ruleId: rule.id,
+        label: rule.label,
+        ratePercent: rule.ratePercent,
+        effectiveRatePercent: roundRate(rule.ratePercent * twdValue),
+        minSpendTwd: rule.minSpendTwd,
+        shortfallTwd: roundTwd(rule.minSpendTwd - spendAmount),
+      });
+    } else {
+      eligible.push(rule);
+    }
+  }
+
+  if (eligible.length === 0) {
+    const firstMatched = matched[0]!;
+    const currency = currencyMap.get(firstMatched.currencyId);
+    const foreignTransactionFee = resolveForeignTransactionFee(
+      card,
+      paymentMethod,
+      scenario,
+      firstMatched,
+      [],
+    );
+    return {
+      paymentMethod,
+      effectiveReturnRate: 0,
+      headlineReturnRate: 0,
+      ...(spendAmount !== undefined ? { estimatedRewardTwd: 0 } : {}),
+      currencyId: firstMatched.currencyId,
+      currencyName: currency?.name ?? firstMatched.currencyId,
+      spendCeilingTwd: null,
+      matchedRuleIds: [],
+      ruleBreakdowns: [],
+      unmetMinSpendRules,
+      requiresSwitchablePlan: false,
+      foreignTransactionFeePercent: foreignTransactionFee?.ratePercent ?? 0,
+      ...(foreignTransactionFee ? { foreignTransactionFee } : {}),
       hasExpiredRules: false,
       expiredRuleIds: [],
     };
-    if (foreignTransactionFee) {
-      excludedCombo.foreignTransactionFee = foreignTransactionFee;
-    }
-    return excludedCombo;
   }
 
-  const baseRules = matched.filter((rule) => rule.layer === 'base');
-  const bonusRules = matched.filter((rule) => rule.layer === 'bonus');
+  const baseRules = eligible.filter((rule) => rule.layer === 'base');
+  const bonusRules = eligible.filter((rule) => rule.layer === 'bonus');
 
   const bestBase = baseRules.reduce<RewardRule | null>((best, candidate) => {
-    const candidateEff =
-      candidate.ratePercent *
-      getCurrencyTwdValue(candidate.currencyId, currencyMap, valuations);
     if (!best) return candidate;
-    const bestEff =
-      best.ratePercent *
-      getCurrencyTwdValue(best.currencyId, currencyMap, valuations);
-    if (candidateEff !== bestEff) {
-      return candidateEff > bestEff ? candidate : best;
-    }
-    return best.planId && !candidate.planId ? candidate : best;
+    return isBetterRule(candidate, best, currencyMap, valuations, spendAmount)
+      ? candidate
+      : best;
   }, null);
 
-  const bestBaseEffective = bestBase
-    ? bestBase.ratePercent *
-      getCurrencyTwdValue(bestBase.currencyId, currencyMap, valuations)
-    : 0;
-
-  let bestEffectiveRate = bestBaseEffective;
-  let primaryRule: RewardRule | null = bestBase;
-  let matchedRules: RewardRule[] = bestBase ? [bestBase] : [];
-
-  for (const bonus of bonusRules) {
-    const bonusEffective =
-      bonus.ratePercent *
-      getCurrencyTwdValue(bonus.currencyId, currencyMap, valuations);
-    const mode = bonus.bonusMode ?? 'additive';
-
-    if (mode === 'replace') {
-      if (bonusEffective > bestEffectiveRate) {
-        bestEffectiveRate = bonusEffective;
-        primaryRule = bonus;
-        matchedRules = [bonus];
-      }
-    } else {
-      const combined = bestBaseEffective + bonusEffective;
-      if (combined > bestEffectiveRate) {
-        bestEffectiveRate = combined;
-        primaryRule = bonus;
-        matchedRules = bestBase ? [bestBase, bonus] : [bonus];
-      }
+  // Pick the highest additive bonus per exclusive group for the active evaluation mode
+  const bestAdditiveByGroup = new Map<string, RewardRule>();
+  for (const rule of bonusRules) {
+    if ((rule.bonusMode ?? 'additive') !== 'additive') {
+      continue;
+    }
+    const groupKey = rule.exclusiveGroup ?? DEFAULT_EXCLUSIVE_GROUP;
+    const existing = bestAdditiveByGroup.get(groupKey);
+    if (
+      !existing ||
+      isBetterRule(rule, existing, currencyMap, valuations, spendAmount)
+    ) {
+      bestAdditiveByGroup.set(groupKey, rule);
     }
   }
 
-  if (!primaryRule) {
+  const buildCandidateFromBreakdowns = (
+    rules: RewardRule[],
+    breakdowns: RuleBreakdown[],
+  ): CandidatePlan | null => {
+    if (breakdowns.length === 0) return null;
+    const headlineReturnRate = roundRate(
+      breakdowns
+        .filter((b) => !b.isOverflowFromReplace)
+        .reduce((sum, b) => sum + b.effectiveRatePercent, 0),
+    );
+    const spendCeilingTwd = computeComboSpendCeiling(breakdowns);
+    const switchablePlanId = rules
+      .map(getRulePlanId)
+      .find((id): id is string => id !== undefined);
+    const requiresSwitchablePlan = switchablePlanId !== undefined;
+    const switchablePlanName =
+      switchablePlanId !== undefined
+        ? activePlan?.id === switchablePlanId
+          ? activePlan.name
+          : switchablePlanId
+        : undefined;
+    const isCashEquivalent = breakdowns.every((b) =>
+      isCurrencyCashEquivalent(b.currencyId, currencyMap),
+    );
+
+    if (spendAmount === undefined) {
+      return {
+        rules,
+        breakdowns,
+        headlineReturnRate,
+        effectiveReturnRate: headlineReturnRate,
+        spendCeilingTwd,
+        requiresSwitchablePlan,
+        ...(switchablePlanId !== undefined ? { switchablePlanId } : {}),
+        ...(switchablePlanName !== undefined ? { switchablePlanName } : {}),
+        isCashEquivalent,
+      };
+    }
+
+    const estimatedRewardTwd = roundTwd(
+      breakdowns.reduce((sum, b) => sum + (b.estimatedRewardTwd ?? 0), 0),
+    );
+    const effectiveReturnRate = roundRate((estimatedRewardTwd / spendAmount) * 100);
+    return {
+      rules,
+      breakdowns,
+      headlineReturnRate,
+      effectiveReturnRate,
+      estimatedRewardTwd,
+      spendCeilingTwd,
+      requiresSwitchablePlan,
+      ...(switchablePlanId !== undefined ? { switchablePlanId } : {}),
+      ...(switchablePlanName !== undefined ? { switchablePlanName } : {}),
+      isCashEquivalent,
+    };
+  };
+
+  let bestCandidate: CandidatePlan | null = null;
+
+  // Candidate 0: base + all exclusive groups' best additive bonuses
+  const basePlusAdditives: RewardRule[] = [
+    ...(bestBase ? [bestBase] : []),
+    ...bestAdditiveByGroup.values(),
+  ];
+  const additiveBreakdowns = basePlusAdditives.map((rule) =>
+    buildRuleBreakdown(rule, currencyMap, valuations, spendAmount),
+  );
+  const additiveCandidate = buildCandidateFromBreakdowns(
+    basePlusAdditives,
+    additiveBreakdowns,
+  );
+  if (additiveCandidate && isBetterCandidate(additiveCandidate, bestCandidate)) {
+    bestCandidate = additiveCandidate;
+  }
+
+  // Replace candidates: each replace rule replaces base (with overflow to base if capped & spendAmount exceeds ceiling),
+  // and stacks with additive bonuses from OTHER exclusive groups.
+  const replaceRules = bonusRules.filter((r) => r.bonusMode === 'replace');
+  for (const replaceRule of replaceRules) {
+    const replaceGroupKey = replaceRule.exclusiveGroup ?? DEFAULT_EXCLUSIVE_GROUP;
+    const replaceBreakdown = buildRuleBreakdown(
+      replaceRule,
+      currencyMap,
+      valuations,
+      spendAmount,
+    );
+    const candidateRules: RewardRule[] = [replaceRule];
+    const breakdowns: RuleBreakdown[] = [replaceBreakdown];
+
+    if (
+      spendAmount !== undefined &&
+      bestBase &&
+      replaceBreakdown.isCapped &&
+      replaceBreakdown.spendCeilingTwd !== null
+    ) {
+      const overflowSpend = roundTwd(
+        spendAmount - replaceBreakdown.spendCeilingTwd,
+      );
+      if (overflowSpend > 0) {
+        candidateRules.push(bestBase);
+        breakdowns.push(
+          buildRuleBreakdown(
+            bestBase,
+            currencyMap,
+            valuations,
+            overflowSpend,
+            true,
+          ),
+        );
+      }
+    }
+
+    for (const [groupKey, additiveRule] of bestAdditiveByGroup.entries()) {
+      if (groupKey !== replaceGroupKey) {
+        candidateRules.push(additiveRule);
+        breakdowns.push(
+          buildRuleBreakdown(additiveRule, currencyMap, valuations, spendAmount),
+        );
+      }
+    }
+
+    const replaceCandidate = buildCandidateFromBreakdowns(
+      candidateRules,
+      breakdowns,
+    );
+    if (replaceCandidate && isBetterCandidate(replaceCandidate, bestCandidate)) {
+      bestCandidate = replaceCandidate;
+    }
+  }
+
+  if (!bestCandidate || bestCandidate.breakdowns.length === 0) {
     return null;
   }
 
-  const usesActivePlan =
-    activePlan !== undefined &&
-    matchedRules.some((rule) => rule.planId === activePlan.id);
+  const primaryBreakdown = bestCandidate.breakdowns.reduce((best, curr) => {
+    const currScore =
+      spendAmount !== undefined
+        ? (curr.estimatedRewardTwd ?? 0)
+        : curr.effectiveRatePercent;
+    const bestScore =
+      spendAmount !== undefined
+        ? (best.estimatedRewardTwd ?? 0)
+        : best.effectiveRatePercent;
+    if (currScore !== bestScore) {
+      return currScore > bestScore ? curr : best;
+    }
+    if (curr.layer === 'bonus' && best.layer === 'base') {
+      return curr;
+    }
+    return best;
+  });
 
+  const primaryRule = bestCandidate.rules.find(
+    (r) => r.id === primaryBreakdown.ruleId,
+  );
   const foreignTransactionFee = resolveForeignTransactionFee(
     card,
     paymentMethod,
     scenario,
     primaryRule,
-    matchedRules,
+    bestCandidate.rules,
   );
 
-  const expiredRuleIds = matchedRules
-    .filter((rule) => isRuleExpired(rule, currentIsoDate))
-    .map((rule) => rule.id);
+  const expiredRuleIds = Array.from(
+    new Set(
+      bestCandidate.rules
+        .filter((rule) => isRuleExpired(rule, currentIsoDate))
+        .map((rule) => rule.id),
+    ),
+  );
 
-  const currency = currencyMap.get(primaryRule.currencyId);
-  const combo: PaymentCombo = {
-    cardId: card.id,
-    cardName: card.name,
-    issuer: card.issuer,
+  return {
     paymentMethod,
-    effectiveReturnRate: roundRate(bestEffectiveRate),
-    currencyId: primaryRule.currencyId,
-    currencyName: currency?.name ?? primaryRule.currencyId,
-    matchedRuleIds: matchedRules.map((rule) => rule.id),
+    effectiveReturnRate: bestCandidate.effectiveReturnRate,
+    headlineReturnRate: bestCandidate.headlineReturnRate,
+    ...(bestCandidate.estimatedRewardTwd !== undefined
+      ? { estimatedRewardTwd: bestCandidate.estimatedRewardTwd }
+      : {}),
+    currencyId: primaryBreakdown.currencyId,
+    currencyName: primaryBreakdown.currencyName,
+    spendCeilingTwd: bestCandidate.spendCeilingTwd,
+    matchedRuleIds: bestCandidate.breakdowns.map((b) => b.ruleId),
+    ruleBreakdowns: bestCandidate.breakdowns,
+    unmetMinSpendRules,
+    requiresSwitchablePlan: bestCandidate.requiresSwitchablePlan,
+    ...(bestCandidate.switchablePlanId !== undefined
+      ? { switchablePlanId: bestCandidate.switchablePlanId }
+      : {}),
+    ...(bestCandidate.switchablePlanName !== undefined
+      ? { switchablePlanName: bestCandidate.switchablePlanName }
+      : {}),
+    foreignTransactionFeePercent: foreignTransactionFee?.ratePercent ?? 0,
+    ...(foreignTransactionFee ? { foreignTransactionFee } : {}),
     hasExpiredRules: expiredRuleIds.length > 0,
     expiredRuleIds,
   };
-
-  if (usesActivePlan && activePlan) {
-    combo.switchablePlanId = activePlan.id;
-    combo.switchablePlanName = activePlan.name;
-  }
-
-  if (foreignTransactionFee) {
-    combo.foreignTransactionFee = foreignTransactionFee;
-  }
-
-  return combo;
 }
 
 function evaluateCardPaymentMethod(
@@ -454,11 +877,12 @@ function evaluateCardPaymentMethod(
   activeQualifications: ReadonlySet<string>,
   currentIsoDate: string,
   valuations?: Record<string, number>,
-): PaymentCombo | null {
+  spendAmount?: number,
+): AlternativePaymentCombo | null {
   const plans = getCardSwitchablePlans(card);
   const candidates: Array<SwitchablePlan | undefined> = [undefined, ...plans];
 
-  let bestCombo: PaymentCombo | null = null;
+  let bestCombo: AlternativePaymentCombo | null = null;
   for (const plan of candidates) {
     const candidate = evaluateCardPaymentMethodForPlan(
       card,
@@ -469,11 +893,12 @@ function evaluateCardPaymentMethod(
       activeQualifications,
       currentIsoDate,
       valuations,
+      spendAmount,
     );
     if (!candidate) {
       continue;
     }
-    if (!bestCombo || compareCombos(candidate, bestCombo) < 0) {
+    if (!bestCombo || compareCombos(candidate, bestCombo, currencyMap) < 0) {
       bestCombo = candidate;
     }
   }
@@ -491,8 +916,15 @@ export function evaluateRewards(
     valuations,
     clock,
     topN = 3,
+    spendAmount,
     paymentMethodFilter,
   } = input;
+  const validSpendAmount =
+    spendAmount !== undefined &&
+    Number.isFinite(spendAmount) &&
+    spendAmount > 0
+      ? spendAmount
+      : undefined;
   const resolvedMerchant = scenario.merchantId
     ? catalog.merchants?.find((m) => m.id === scenario.merchantId)
     : undefined;
@@ -521,8 +953,7 @@ export function evaluateRewards(
     const activeQualifications = new Set(
       resolveCardQualifications(card, wallet.cardQualifications),
     );
-
-    let bestForCard: PaymentCombo | null = null;
+    const methodCombos: AlternativePaymentCombo[] = [];
     for (const paymentMethod of card.supportedPaymentMethods) {
       if (paymentMethodFilter && paymentMethod !== paymentMethodFilter) {
         continue;
@@ -547,29 +978,45 @@ export function evaluateRewards(
         activeQualifications,
         currentIsoDate,
         valuations,
+        validSpendAmount,
       );
-      if (!candidate) {
-        continue;
-      }
-      if (!bestForCard || compareCombos(candidate, bestForCard) < 0) {
-        bestForCard = candidate;
+      if (candidate) {
+        methodCombos.push(candidate);
       }
     }
 
-    if (bestForCard) {
+    if (methodCombos.length === 0) {
+      continue;
+    }
+
+    methodCombos.sort((a, b) => compareCombos(a, b, currencyMap));
+    const [bestMethod, ...otherPaymentMethods] = methodCombos;
+    if (bestMethod) {
+      const cardCombo: PaymentCombo = {
+        cardId: card.id,
+        cardName: card.name,
+        issuer: card.issuer,
+        ...bestMethod,
+        otherPaymentMethods,
+      };
       if (walletIdSet.has(card.id)) {
-        ownedBestPerCard.push(bestForCard);
+        ownedBestPerCard.push(cardCombo);
       } else {
-        unownedBestPerCard.push(bestForCard);
+        unownedBestPerCard.push(cardCombo);
       }
     }
   }
 
-  const sortedOwned = ownedBestPerCard.sort(comparePaymentCombos);
-  const sortedUnowned = unownedBestPerCard.sort(comparePaymentCombos);
+  const sortedOwned = ownedBestPerCard.sort((a, b) =>
+    comparePaymentCombos(a, b, currencyMap),
+  );
+  const sortedUnowned = unownedBestPerCard.sort((a, b) =>
+    comparePaymentCombos(a, b, currencyMap),
+  );
 
   return {
     scenario: effectiveScenario,
+    ...(validSpendAmount !== undefined ? { spendAmount: validSpendAmount } : {}),
     topCombos: sortedOwned.slice(0, topN),
     unownedBestCombo: sortedUnowned[0] ?? null,
     ...(resolvedMerchant ? { resolvedMerchant } : {}),

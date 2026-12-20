@@ -3,6 +3,7 @@ import type {
   CardDefinition,
   EvaluateRewardsInput,
   EvaluateRewardsResult,
+  MerchantPaymentAcceptance,
   PaymentCombo,
   PaymentMethod,
   RewardCurrency,
@@ -25,6 +26,12 @@ const PAYMENT_METHOD_CHANNELS: Record<PaymentMethod, readonly SpendChannel[]> = 
   jkopay: ['in_person', 'online'],
   pxpay: ['in_person'],
 };
+
+const PHYSICAL_TERMINAL_PAYMENT_METHODS: ReadonlySet<PaymentMethod> = new Set([
+  'physical_card',
+  'apple_pay',
+  'google_pay',
+]);
 
 function roundRate(rate: number): number {
   return Math.round(rate * 10000) / 10000;
@@ -72,11 +79,65 @@ function isPaymentMethodCompatible(
   return PAYMENT_METHOD_CHANNELS[paymentMethod].includes(channel);
 }
 
+function isAcceptedByMerchant(
+  card: CardDefinition,
+  paymentMethod: PaymentMethod,
+  acceptance?: MerchantPaymentAcceptance,
+): boolean {
+  if (!acceptance) {
+    return true;
+  }
+  if (
+    acceptance.acceptedPaymentMethods &&
+    !acceptance.acceptedPaymentMethods.includes(paymentMethod)
+  ) {
+    return false;
+  }
+  if (
+    acceptance.acceptedCardIds &&
+    !acceptance.acceptedCardIds.includes(card.id)
+  ) {
+    return false;
+  }
+  if (
+    acceptance.acceptedIssuers &&
+    !acceptance.acceptedIssuers.includes(card.issuer)
+  ) {
+    return false;
+  }
+  if (
+    acceptance.acceptedPhysicalIssuers &&
+    PHYSICAL_TERMINAL_PAYMENT_METHODS.has(paymentMethod) &&
+    !acceptance.acceptedPhysicalIssuers.includes(card.issuer)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function matchesRule(
   rule: RewardRule,
   scenario: SpendingScenario,
   paymentMethod: PaymentMethod,
 ): boolean {
+  if (
+    rule.excludedMerchantIds &&
+    scenario.merchantId &&
+    rule.excludedMerchantIds.includes(scenario.merchantId)
+  ) {
+    return false;
+  }
+  if (
+    rule.excludedCategories &&
+    rule.excludedCategories.includes(scenario.category)
+  ) {
+    return false;
+  }
+  if (rule.merchantIds) {
+    if (!scenario.merchantId || !rule.merchantIds.includes(scenario.merchantId)) {
+      return false;
+    }
+  }
   if (rule.categories && !rule.categories.includes(scenario.category)) {
     return false;
   }
@@ -134,6 +195,44 @@ function getForeignTransactionFeePercent(
   return (
     card.foreignTransactionFeePercent ?? DEFAULT_FOREIGN_TRANSACTION_FEE_PERCENT
   );
+}
+
+function isGeneralSpendExcludedForPayment(
+  scenario: SpendingScenario,
+  paymentMethod: PaymentMethod,
+): boolean {
+  const exclusion = scenario.generalSpendExclusion;
+  if (!exclusion) {
+    return false;
+  }
+  if (!exclusion.paymentMethods || exclusion.paymentMethods.length === 0) {
+    return true;
+  }
+  return exclusion.paymentMethods.includes(paymentMethod);
+}
+
+function isDedicatedRuleForExcludedSpend(
+  rule: RewardRule,
+  scenario: SpendingScenario,
+): boolean {
+  if (rule.appliesToExcludedSpend) {
+    return true;
+  }
+  if (
+    rule.merchantIds &&
+    scenario.merchantId &&
+    rule.merchantIds.includes(scenario.merchantId)
+  ) {
+    return true;
+  }
+  if (
+    rule.categories &&
+    scenario.category !== 'general' &&
+    rule.categories.includes(scenario.category)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function buildRuleBreakdown(
@@ -286,11 +385,51 @@ function evaluateCardPaymentMethod(
   valuations?: Record<string, number>,
   spendAmount?: number,
 ): AlternativePaymentCombo | null {
-  const matched = card.rules.filter((rule) =>
+  const rawMatched = card.rules.filter((rule) =>
     matchesRule(rule, scenario, paymentMethod),
   );
-  if (matched.length === 0) {
+  if (rawMatched.length === 0) {
     return null;
+  }
+
+  const foreignTransactionFeePercent = getForeignTransactionFeePercent(
+    card,
+    paymentMethod,
+    scenario,
+  );
+
+  const excludedFromGeneralSpend = isGeneralSpendExcludedForPayment(
+    scenario,
+    paymentMethod,
+  );
+  const matched = excludedFromGeneralSpend
+    ? rawMatched.filter((rule) =>
+        isDedicatedRuleForExcludedSpend(rule, scenario),
+      )
+    : rawMatched;
+
+  if (matched.length === 0) {
+    if (!excludedFromGeneralSpend) {
+      return null;
+    }
+    const fallbackRule = rawMatched[0];
+    const fallbackCurrencyId = fallbackRule?.currencyId ?? 'cashback';
+    const fallbackCurrency = currencyMap.get(fallbackCurrencyId);
+    return {
+      paymentMethod,
+      effectiveReturnRate: 0,
+      headlineReturnRate: 0,
+      ...(spendAmount !== undefined ? { estimatedRewardTwd: 0 } : {}),
+      currencyId: fallbackCurrencyId,
+      currencyName: fallbackCurrency?.name ?? fallbackCurrencyId,
+      spendCeilingTwd: null,
+      matchedRuleIds: [],
+      ruleBreakdowns: [],
+      unmetMinSpendRules: [],
+      requiresSwitchablePlan: false,
+      foreignTransactionFeePercent,
+      generalSpendExcluded: true,
+    };
   }
 
   const eligible: RewardRule[] = [];
@@ -314,12 +453,6 @@ function evaluateCardPaymentMethod(
       eligible.push(rule);
     }
   }
-
-  const foreignTransactionFeePercent = getForeignTransactionFeePercent(
-    card,
-    paymentMethod,
-    scenario,
-  );
 
   if (eligible.length === 0) {
     const firstMatched = matched[0]!;
@@ -592,13 +725,35 @@ function comparePaymentCombos(
 export function evaluateRewards(
   input: EvaluateRewardsInput,
 ): EvaluateRewardsResult {
-  const { scenario, catalog, wallet, valuations, topN = 3, spendAmount } = input;
+  const {
+    scenario,
+    catalog,
+    wallet,
+    valuations,
+    topN = 3,
+    spendAmount,
+    paymentMethodFilter,
+  } = input;
   const validSpendAmount =
     spendAmount !== undefined &&
     Number.isFinite(spendAmount) &&
     spendAmount > 0
       ? spendAmount
       : undefined;
+  const resolvedMerchant = scenario.merchantId
+    ? catalog.merchants?.find((m) => m.id === scenario.merchantId)
+    : undefined;
+  const effectiveScenario: SpendingScenario = resolvedMerchant
+    ? {
+        ...scenario,
+        category: scenario.category ?? resolvedMerchant.category,
+        paymentAcceptance:
+          scenario.paymentAcceptance ?? resolvedMerchant.paymentAcceptance,
+        generalSpendExclusion:
+          scenario.generalSpendExclusion ??
+          resolvedMerchant.generalSpendExclusion,
+      }
+    : scenario;
 
   const walletIdSet = new Set(wallet.cardIds);
   const currencyMap = new Map<string, RewardCurrency>(
@@ -611,13 +766,25 @@ export function evaluateRewards(
   for (const card of catalog.cards) {
     const methodCombos: AlternativePaymentCombo[] = [];
     for (const paymentMethod of card.supportedPaymentMethods) {
-      if (!isPaymentMethodCompatible(paymentMethod, scenario.channel)) {
+      if (paymentMethodFilter && paymentMethod !== paymentMethodFilter) {
+        continue;
+      }
+      if (!isPaymentMethodCompatible(paymentMethod, effectiveScenario.channel)) {
+        continue;
+      }
+      if (
+        !isAcceptedByMerchant(
+          card,
+          paymentMethod,
+          effectiveScenario.paymentAcceptance,
+        )
+      ) {
         continue;
       }
       const candidate = evaluateCardPaymentMethod(
         card,
         paymentMethod,
-        scenario,
+        effectiveScenario,
         currencyMap,
         valuations,
         validSpendAmount,
@@ -657,9 +824,16 @@ export function evaluateRewards(
   );
 
   return {
-    scenario,
+    scenario: effectiveScenario,
     ...(validSpendAmount !== undefined ? { spendAmount: validSpendAmount } : {}),
     topCombos: sortedOwned.slice(0, topN),
     unownedBestCombo: sortedUnowned[0] ?? null,
+    ...(resolvedMerchant ? { resolvedMerchant } : {}),
+    ...(effectiveScenario.paymentAcceptance
+      ? { paymentAcceptance: effectiveScenario.paymentAcceptance }
+      : {}),
+    ...(effectiveScenario.generalSpendExclusion
+      ? { generalSpendExclusion: effectiveScenario.generalSpendExclusion }
+      : {}),
   };
 }

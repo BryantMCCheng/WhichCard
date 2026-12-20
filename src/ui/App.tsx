@@ -3,12 +3,17 @@ import { useCallback, useMemo, useState } from 'react';
 import { SAMPLE_WALLET, SEED_CARD_CATALOG } from '../data';
 import {
   evaluateRewards,
+  getChannelPaymentMethods,
+  getQuickShortcuts,
   loadWalletState,
+  merchantToScenario,
   resolveSampleWallet,
   saveWalletState,
   toggleCardInWallet,
   type CardCatalog,
   type Clock,
+  type PaymentMethod,
+  type SpendingScenario,
   type StorageAdapter,
   type WalletState,
 } from '../domain';
@@ -107,8 +112,9 @@ export function App({
     return catalog.cards.filter((card) => walletSet.has(card.id)).length;
   }, [catalog.cards, wallet.cardIds]);
 
-  const [selectedScenarioId, setSelectedScenarioId] = useState<string>(
-    () => catalog.scenarios[0]?.id ?? '',
+  const quickShortcuts = useMemo(
+    () => getQuickShortcuts(catalog),
+    [catalog],
   );
   const [spendAmountInput, setSpendAmountInput] = useState<string>('');
 
@@ -119,12 +125,40 @@ export function App({
     return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
   }, [spendAmountInput]);
 
-  const activeScenario = useMemo(
-    () =>
-      catalog.scenarios.find((s) => s.id === selectedScenarioId) ??
-      catalog.scenarios[0],
-    [catalog.scenarios, selectedScenarioId],
-  );
+  const [selectedScenario, setSelectedScenario] = useState<
+    SpendingScenario | undefined
+  >(() => catalog.scenarios[0] ?? quickShortcuts[0]);
+
+  const [paymentMethodFilter, setPaymentMethodFilter] =
+    useState<PaymentMethod | null>(null);
+
+  const handleSelectScenario = (scenario: SpendingScenario) => {
+    setSelectedScenario(scenario);
+    if (
+      paymentMethodFilter &&
+      !getChannelPaymentMethods(scenario.channel).includes(paymentMethodFilter)
+    ) {
+      setPaymentMethodFilter(null);
+    }
+  };
+
+  const activeScenario = useMemo(() => {
+    if (!selectedScenario) {
+      return catalog.scenarios[0] ?? quickShortcuts[0];
+    }
+    if (selectedScenario.merchantId) {
+      const updatedMerchant = catalog.merchants?.find(
+        (m) => m.id === selectedScenario.merchantId,
+      );
+      if (updatedMerchant) {
+        return merchantToScenario(updatedMerchant);
+      }
+    }
+    return (
+      catalog.scenarios.find((s) => s.id === selectedScenario.id) ??
+      selectedScenario
+    );
+  }, [catalog.merchants, catalog.scenarios, quickShortcuts, selectedScenario]);
 
   const evaluation = useMemo(() => {
     if (!activeScenario) {
@@ -136,8 +170,16 @@ export function App({
       wallet,
       clock,
       spendAmount: parsedSpendAmount,
+      paymentMethodFilter,
     });
-  }, [activeScenario, catalog, wallet, clock, parsedSpendAmount]);
+  }, [
+    activeScenario,
+    catalog,
+    wallet,
+    clock,
+    parsedSpendAmount,
+    paymentMethodFilter,
+  ]);
 
   return (
     <div
@@ -213,13 +255,18 @@ export function App({
         )}
         {activeView === 'lookup' && walletState.isInitialized && (
           <LookupView
-            scenarios={catalog.scenarios}
-            selectedScenarioId={activeScenario?.id ?? ''}
-            onSelectScenario={setSelectedScenarioId}
+            catalog={catalog}
+            quickShortcuts={quickShortcuts}
+            activeScenario={activeScenario}
+            onSelectScenario={handleSelectScenario}
             spendAmountInput={spendAmountInput}
             onChangeSpendAmountInput={setSpendAmountInput}
             evaluatedSpendAmount={evaluation?.spendAmount}
+            paymentMethodFilter={paymentMethodFilter}
+            onSelectPaymentMethodFilter={setPaymentMethodFilter}
             topCombos={evaluation?.topCombos ?? []}
+            paymentAcceptance={evaluation?.paymentAcceptance}
+            generalSpendExclusion={evaluation?.generalSpendExclusion}
             walletCardCount={ownedCatalogCardCount}
             unownedBestCombo={evaluation?.unownedBestCombo ?? null}
             onOpenWallet={() => setActiveView('wallet')}

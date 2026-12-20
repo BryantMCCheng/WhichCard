@@ -28,11 +28,53 @@ export type SpendCategory =
   | 'department_store'
   | 'drugstore'
   | 'travel'
-  | 'utilities';
+  | 'utilities'
+  | 'streaming';
+
+export const SPEND_CATEGORY_LABELS: Record<SpendCategory, string> = {
+  general: '一般消費',
+  dining: '餐飲美食',
+  convenience_store: '便利超商',
+  supermarket: '量販超市',
+  online_shopping: '網購電商',
+  fuel: '加油',
+  transport: '大眾交通',
+  department_store: '百貨購物',
+  drugstore: '藥妝美妝',
+  travel: '旅遊訂房',
+  utilities: '水電繳費',
+  streaming: '影音串流',
+};
 
 export type SpendRegion = 'domestic' | 'foreign';
 
 export type SpendChannel = 'in_person' | 'online';
+
+export interface GeneralSpendExclusion {
+  paymentMethods?: PaymentMethod[];
+  reason?: string;
+}
+
+export interface MerchantPaymentAcceptance {
+  acceptedPaymentMethods?: PaymentMethod[];
+  acceptedPhysicalIssuers?: string[];
+  acceptedIssuers?: string[];
+  acceptedCardIds?: string[];
+  note?: string;
+}
+
+export interface Merchant {
+  id: string;
+  name: string;
+  aliases: string[];
+  category: SpendCategory;
+  region: SpendRegion;
+  channel: SpendChannel;
+  shortcutLabel?: string;
+  quickShortcut?: boolean;
+  generalSpendExclusion?: GeneralSpendExclusion;
+  paymentAcceptance?: MerchantPaymentAcceptance;
+}
 
 export interface SpendingScenario {
   id: string;
@@ -41,6 +83,11 @@ export interface SpendingScenario {
   region: SpendRegion;
   channel: SpendChannel;
   merchantId?: string;
+  aliases?: string[];
+  shortcutLabel?: string;
+  quickShortcut?: boolean;
+  generalSpendExclusion?: GeneralSpendExclusion;
+  paymentAcceptance?: MerchantPaymentAcceptance;
 }
 
 export type RewardCurrencyId =
@@ -75,6 +122,10 @@ export interface RewardRule {
   regions?: SpendRegion[];
   channels?: SpendChannel[];
   paymentMethods?: PaymentMethod[];
+  merchantIds?: string[];
+  excludedMerchantIds?: string[];
+  excludedCategories?: SpendCategory[];
+  appliesToExcludedSpend?: boolean;
 }
 
 export interface CardDefinition {
@@ -92,6 +143,7 @@ export interface CardCatalog {
   updatedAt: string;
   currencies: RewardCurrency[];
   scenarios: SpendingScenario[];
+  merchants?: Merchant[];
   cards: CardDefinition[];
 }
 
@@ -116,6 +168,7 @@ export interface EvaluateRewardsInput {
   valuations?: Record<string, number>;
   clock?: Clock;
   topN?: number;
+  paymentMethodFilter?: PaymentMethod | null;
 }
 
 export interface PaymentCombo {
@@ -127,9 +180,26 @@ export interface PaymentCombo {
   currencyId: RewardCurrencyId;
   currencyName: string;
   matchedRuleIds: string[];
+  generalSpendExcluded?: boolean;
 }
 
 export interface EvaluateRewardsResult {
   scenario: SpendingScenario;
   topCombos: PaymentCombo[];
+  resolvedMerchant?: Merchant;
+  paymentAcceptance?: MerchantPaymentAcceptance;
+  generalSpendExclusion?: GeneralSpendExclusion;
+}
+
+export interface ScenarioSearchMatch {
+  scenario: SpendingScenario;
+  kind: 'merchant' | 'category';
+  merchant?: Merchant;
+  matchedAlias?: string;
+}
+
+export interface ScenarioSearchResult {
+  query: string;
+  matches: ScenarioSearchMatch[];
+  fallbackScenarios: SpendingScenario[];
 }

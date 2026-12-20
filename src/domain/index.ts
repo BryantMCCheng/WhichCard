@@ -1,5 +1,14 @@
 export { evaluateRewards } from './evaluateRewards';
 export { createFixedClock, createMemoryStorage } from './adapters';
+export {
+  loadWalletState,
+  resolveSampleWallet,
+  saveWalletState,
+  searchCardCatalog,
+  summarizeCardRuleValidity,
+  toggleCardInWallet,
+  WALLET_STORAGE_KEY,
+} from './walletState';
 export { PAYMENT_METHOD_LABELS } from './types';
 export type {
   AlternativePaymentCombo,
@@ -7,6 +16,7 @@ export type {
   CapPeriod,
   CardCatalog,
   CardDefinition,
+  CardValiditySummary,
   Clock,
   EvaluateRewardsInput,
   EvaluateRewardsResult,
@@ -18,6 +28,7 @@ export type {
   RewardLayer,
   RewardRule,
   RuleBreakdown,
+  RuleValidity,
   SpendCategory,
   SpendChannel,
   SpendingScenario,
@@ -25,4 +36,5 @@ export type {
   StorageAdapter,
   UnmetMinSpendRule,
   Wallet,
+  WalletState,
 } from './types';

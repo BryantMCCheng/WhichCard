@@ -73,6 +73,7 @@ export const SEED_CARD_CATALOG: CardCatalog = {
           categories: ['dining'],
           regions: ['domestic'],
           paymentMethods: ['physical_card', 'apple_pay'],
+          validity: { validFrom: '2026-01-01', validTo: '2026-06-30' },
         },
         {
           id: 'cube-foreign',
@@ -84,6 +85,7 @@ export const SEED_CARD_CATALOG: CardCatalog = {
           regions: ['foreign'],
           channels: ['in_person'],
           paymentMethods: ['physical_card', 'apple_pay'],
+          validity: { validFrom: '2026-01-01', validTo: '2026-06-30' },
         },
       ],
     },
@@ -112,6 +114,7 @@ export const SEED_CARD_CATALOG: CardCatalog = {
           rewardCap: { amount: 500, period: 'monthly' },
           regions: ['domestic'],
           paymentMethods: ['line_pay'],
+          validity: { validFrom: '2026-01-01', validTo: '2026-06-30' },
         },
         {
           id: 'gogo-online',
@@ -124,6 +127,7 @@ export const SEED_CARD_CATALOG: CardCatalog = {
           categories: ['online_shopping'],
           regions: ['domestic'],
           paymentMethods: ['online_card', 'line_pay'],
+          validity: { validFrom: '2026-01-01', validTo: '2026-06-30' },
         },
       ],
     },
@@ -142,6 +146,7 @@ export const SEED_CARD_CATALOG: CardCatalog = {
           ratePercent: 1.0,
           currencyId: 'line_points',
           regions: ['domestic'],
+          validity: { validFrom: '2026-01-01', validTo: '2026-12-31' },
         },
         {
           id: 'fubon-j-foreign',
@@ -150,6 +155,7 @@ export const SEED_CARD_CATALOG: CardCatalog = {
           ratePercent: 3.5,
           currencyId: 'line_points',
           regions: ['foreign'],
+          validity: { validFrom: '2026-01-01', validTo: '2026-06-30' },
         },
       ],
     },
@@ -194,6 +200,7 @@ export const SEED_CARD_CATALOG: CardCatalog = {
           categories: ['convenience_store'],
           regions: ['domestic'],
           paymentMethods: ['line_pay', 'jkopay'],
+          validity: { validFrom: '2026-01-01', validTo: '2026-12-31' },
         },
         {
           id: 'unicard-dining-mobile',
@@ -206,6 +213,7 @@ export const SEED_CARD_CATALOG: CardCatalog = {
           categories: ['dining'],
           regions: ['domestic'],
           paymentMethods: ['apple_pay', 'line_pay'],
+          validity: { validFrom: '2026-01-01', validTo: '2026-12-31' },
         },
       ],
     },

@@ -579,6 +579,16 @@ function compareCombos(
   return 0;
 }
 
+function comparePaymentCombos(
+  a: PaymentCombo,
+  b: PaymentCombo,
+  currencyMap: Map<string, RewardCurrency>,
+): number {
+  const cmp = compareCombos(a, b, currencyMap);
+  if (cmp !== 0) return cmp;
+  return a.cardId.localeCompare(b.cardId);
+}
+
 export function evaluateRewards(
   input: EvaluateRewardsInput,
 ): EvaluateRewardsResult {
@@ -595,13 +605,10 @@ export function evaluateRewards(
     catalog.currencies.map((currency) => [currency.id, currency]),
   );
 
-  const bestComboPerCard: PaymentCombo[] = [];
+  const ownedBestPerCard: PaymentCombo[] = [];
+  const unownedBestPerCard: PaymentCombo[] = [];
 
   for (const card of catalog.cards) {
-    if (!walletIdSet.has(card.id)) {
-      continue;
-    }
-
     const methodCombos: AlternativePaymentCombo[] = [];
     for (const paymentMethod of card.supportedPaymentMethods) {
       if (!isPaymentMethodCompatible(paymentMethod, scenario.channel)) {
@@ -627,25 +634,32 @@ export function evaluateRewards(
     methodCombos.sort((a, b) => compareCombos(a, b, currencyMap));
     const [bestMethod, ...otherPaymentMethods] = methodCombos;
     if (bestMethod) {
-      bestComboPerCard.push({
+      const cardCombo: PaymentCombo = {
         cardId: card.id,
         cardName: card.name,
         issuer: card.issuer,
         ...bestMethod,
         otherPaymentMethods,
-      });
+      };
+      if (walletIdSet.has(card.id)) {
+        ownedBestPerCard.push(cardCombo);
+      } else {
+        unownedBestPerCard.push(cardCombo);
+      }
     }
   }
 
-  const sorted = bestComboPerCard.sort((a, b) => {
-    const cmp = compareCombos(a, b, currencyMap);
-    if (cmp !== 0) return cmp;
-    return a.cardId.localeCompare(b.cardId);
-  });
+  const sortedOwned = ownedBestPerCard.sort((a, b) =>
+    comparePaymentCombos(a, b, currencyMap),
+  );
+  const sortedUnowned = unownedBestPerCard.sort((a, b) =>
+    comparePaymentCombos(a, b, currencyMap),
+  );
 
   return {
     scenario,
     ...(validSpendAmount !== undefined ? { spendAmount: validSpendAmount } : {}),
-    topCombos: sorted.slice(0, topN),
+    topCombos: sortedOwned.slice(0, topN),
+    unownedBestCombo: sortedUnowned[0] ?? null,
   };
 }

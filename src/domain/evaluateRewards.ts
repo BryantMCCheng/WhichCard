@@ -30,13 +30,14 @@ function toUtcDateString(date: Date): string {
 }
 
 function isRuleExpired(rule: RewardRule, currentIsoDate: string): boolean {
-  if (!rule.validUntil || !currentIsoDate) {
+  const validTo = rule.validity?.validTo;
+  if (!validTo || !currentIsoDate) {
     return false;
   }
-  if (ISO_DATE_PATTERN.test(rule.validUntil)) {
-    return currentIsoDate > rule.validUntil;
+  if (ISO_DATE_PATTERN.test(validTo)) {
+    return currentIsoDate > validTo;
   }
-  const parsed = new Date(rule.validUntil);
+  const parsed = new Date(validTo);
   if (Number.isNaN(parsed.getTime())) {
     return false;
   }
@@ -176,6 +177,14 @@ function compareCombos(a: PaymentCombo, b: PaymentCombo): number {
     return aForeignFee - bForeignFee;
   }
   return 0;
+}
+
+function comparePaymentCombos(a: PaymentCombo, b: PaymentCombo): number {
+  const cmp = compareCombos(a, b);
+  if (cmp !== 0) {
+    return cmp;
+  }
+  return a.cardId.localeCompare(b.cardId);
 }
 
 function evaluateCardPaymentMethodForPlan(
@@ -340,13 +349,10 @@ export function evaluateRewards(
     catalog.currencies.map((currency) => [currency.id, currency]),
   );
 
-  const bestComboPerCard: PaymentCombo[] = [];
+  const ownedBestPerCard: PaymentCombo[] = [];
+  const unownedBestPerCard: PaymentCombo[] = [];
 
   for (const card of catalog.cards) {
-    if (!walletIdSet.has(card.id)) {
-      continue;
-    }
-
     const activeQualifications = new Set(
       resolveCardQualifications(card, wallet.cardQualifications),
     );
@@ -374,20 +380,20 @@ export function evaluateRewards(
     }
 
     if (bestForCard) {
-      bestComboPerCard.push(bestForCard);
+      if (walletIdSet.has(card.id)) {
+        ownedBestPerCard.push(bestForCard);
+      } else {
+        unownedBestPerCard.push(bestForCard);
+      }
     }
   }
 
-  const sorted = bestComboPerCard.sort((a, b) => {
-    const cmp = compareCombos(a, b);
-    if (cmp !== 0) {
-      return cmp;
-    }
-    return a.cardId.localeCompare(b.cardId);
-  });
+  const sortedOwned = ownedBestPerCard.sort(comparePaymentCombos);
+  const sortedUnowned = unownedBestPerCard.sort(comparePaymentCombos);
 
   return {
     scenario,
-    topCombos: sorted.slice(0, topN),
+    topCombos: sortedOwned.slice(0, topN),
+    unownedBestCombo: sortedUnowned[0] ?? null,
   };
 }

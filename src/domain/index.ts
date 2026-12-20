@@ -7,12 +7,22 @@ export {
   saveCardQualifications,
   toggleCardQualification,
 } from './qualifications';
+export {
+  loadWalletState,
+  resolveSampleWallet,
+  saveWalletState,
+  searchCardCatalog,
+  summarizeCardRuleValidity,
+  toggleCardInWallet,
+  WALLET_STORAGE_KEY,
+} from './walletState';
 export { PAYMENT_METHOD_LABELS } from './types';
 export type {
   BonusMode,
   CardCatalog,
   CardDefinition,
   CardQualification,
+  CardValiditySummary,
   Clock,
   EvaluateRewardsInput,
   EvaluateRewardsResult,
@@ -23,6 +33,7 @@ export type {
   RewardCurrencyId,
   RewardLayer,
   RewardRule,
+  RuleValidity,
   SpendCategory,
   SpendChannel,
   SpendingScenario,
@@ -30,4 +41,5 @@ export type {
   StorageAdapter,
   SwitchablePlan,
   Wallet,
+  WalletState,
 } from './types';

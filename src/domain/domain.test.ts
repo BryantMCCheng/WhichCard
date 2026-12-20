@@ -5,10 +5,18 @@ import {
   createMemoryStorage,
   evaluateRewards,
   loadCardQualifications,
+  loadWalletState,
   resolveCardQualifications,
+  resolveSampleWallet,
   saveCardQualifications,
+  saveWalletState,
+  searchCardCatalog,
+  summarizeCardRuleValidity,
+  toggleCardInWallet,
   toggleCardQualification,
+  WALLET_STORAGE_KEY,
   type CardCatalog,
+  type CardDefinition,
   type SpendingScenario,
   type Wallet,
 } from './index';
@@ -918,8 +926,7 @@ describe('Core Domain Seam: evaluateRewards', () => {
               layer: 'base',
               ratePercent: 1,
               currencyId: 'cashback',
-              validFrom: '2026-01-01',
-              validUntil: '2026-12-31',
+              validity: { validFrom: '2026-01-01', validTo: '2026-12-31' },
             },
             {
               id: 'eb-dining-bonus',
@@ -929,8 +936,7 @@ describe('Core Domain Seam: evaluateRewards', () => {
               ratePercent: 3,
               currencyId: 'cashback',
               categories: ['dining'],
-              validFrom: '2026-01-01',
-              validUntil: '2026-06-30',
+              validity: { validFrom: '2026-01-01', validTo: '2026-06-30' },
             },
           ],
         },
@@ -948,8 +954,7 @@ describe('Core Domain Seam: evaluateRewards', () => {
               layer: 'base',
               ratePercent: 0.5,
               currencyId: 'cashback',
-              validFrom: '2026-01-01',
-              validUntil: '2026-06-30',
+              validity: { validFrom: '2026-01-01', validTo: '2026-06-30' },
             },
             {
               id: 'rb-dining-replace',
@@ -959,8 +964,7 @@ describe('Core Domain Seam: evaluateRewards', () => {
               ratePercent: 3.2,
               currencyId: 'cashback',
               categories: ['dining'],
-              validFrom: '2026-01-01',
-              validUntil: '2026-12-31',
+              validity: { validFrom: '2026-01-01', validTo: '2026-12-31' },
             },
           ],
         },
@@ -971,7 +975,7 @@ describe('Core Domain Seam: evaluateRewards', () => {
       cardIds: ['card-expiring-bonus', 'card-replaced-base'],
     };
 
-    // On validUntil day (2026-06-30): still valid, not expired
+    // On validTo day (2026-06-30): still valid, not expired
     const onBoundaryDay = evaluateRewards({
       scenario: domesticDiningScenario,
       catalog: validityCatalog,
@@ -1031,6 +1035,230 @@ describe('Core Domain Seam: evaluateRewards', () => {
       effectiveReturnRate: 0.5,
       hasExpiredRules: true,
       expiredRuleIds: ['rb-base'],
+    });
+  });
+
+  it('computes the best unowned catalog combo without mixing unowned cards into wallet Top 3', () => {
+    const partialWallet: Wallet = {
+      cardIds: ['card-b', 'card-c'],
+    };
+
+    const result = evaluateRewards({
+      scenario: domesticDiningScenario,
+      catalog: sampleCatalog,
+      wallet: partialWallet,
+    });
+
+    // Top 3 strictly contains only cards in wallet
+    expect(result.topCombos.map((combo) => combo.cardId)).toEqual([
+      'card-b',
+      'card-c',
+    ]);
+
+    // Unowned best combo picks the highest-rate card outside wallet (card-unowned 10% beats card-a 3.5%)
+    expect(result.unownedBestCombo).toMatchObject({
+      cardId: 'card-unowned',
+      cardName: '未持有神卡',
+      issuer: '銀行 E',
+      paymentMethod: 'physical_card',
+      effectiveReturnRate: 10,
+      currencyId: 'cashback',
+      currencyName: '刷卡金',
+    });
+
+    // When all catalog cards are owned, unownedBestCombo is null
+    const fullWallet: Wallet = {
+      cardIds: sampleCatalog.cards.map((card) => card.id),
+    };
+    const fullResult = evaluateRewards({
+      scenario: domesticDiningScenario,
+      catalog: sampleCatalog,
+      wallet: fullWallet,
+    });
+    expect(fullResult.unownedBestCombo).toBeNull();
+  });
+});
+
+describe('Core Domain Seam: Wallet persistence and operations', () => {
+  it('loads uninitialized empty wallet on empty or malformed storage and round-trips saved wallet state', () => {
+    const emptyStorage = createMemoryStorage();
+    expect(loadWalletState(emptyStorage)).toEqual({
+      wallet: { cardIds: [] },
+      isInitialized: false,
+    });
+
+    const corruptStorage = createMemoryStorage({
+      [WALLET_STORAGE_KEY]: '{not valid json',
+    });
+    expect(loadWalletState(corruptStorage)).toEqual({
+      wallet: { cardIds: [] },
+      isInitialized: false,
+    });
+
+    saveWalletState(emptyStorage, {
+      wallet: { cardIds: ['card-a', 'card-c', 'card-a'] },
+      isInitialized: true,
+    });
+    expect(loadWalletState(emptyStorage)).toEqual({
+      wallet: { cardIds: ['card-a', 'card-c'] },
+      isInitialized: true,
+    });
+  });
+
+  it('toggles cards in and out of wallet immutably and resolves sample wallet against catalog', () => {
+    const initial: Wallet = { cardIds: ['card-a'] };
+
+    const afterAdd = toggleCardInWallet(initial, 'card-b');
+    expect(afterAdd.cardIds).toEqual(['card-a', 'card-b']);
+    expect(initial.cardIds).toEqual(['card-a']);
+
+    const afterRemove = toggleCardInWallet(afterAdd, 'card-a');
+    expect(afterRemove.cardIds).toEqual(['card-b']);
+
+    // Preferred IDs filtered to those present in catalog
+    expect(
+      resolveSampleWallet(sampleCatalog, ['card-a', 'missing-card', 'card-c']),
+    ).toEqual({
+      cardIds: ['card-a', 'card-c'],
+    });
+
+    // Falls back to all catalog cards when none of preferred IDs exist in custom catalog
+    expect(
+      resolveSampleWallet(sampleCatalog, ['non-existent-1', 'non-existent-2']),
+    ).toEqual({
+      cardIds: ['card-a', 'card-b', 'card-c', 'card-d', 'card-unowned'],
+    });
+  });
+
+  it('searches card catalog by name, issuer, case-insensitive and space-tolerant queries', () => {
+    expect(searchCardCatalog(SEED_CARD_CATALOG, '')).toHaveLength(
+      SEED_CARD_CATALOG.cards.length,
+    );
+    expect(searchCardCatalog(SEED_CARD_CATALOG, '   ')).toHaveLength(
+      SEED_CARD_CATALOG.cards.length,
+    );
+
+    expect(
+      searchCardCatalog(SEED_CARD_CATALOG, 'cube').map((c) => c.id),
+    ).toEqual(['cathay-cube']);
+
+    expect(
+      searchCardCatalog(SEED_CARD_CATALOG, '台新').map((c) => c.id),
+    ).toEqual(['taishin-gogo']);
+
+    // Space-tolerant match: 'j卡' matches '台北富邦 J 卡'
+    expect(
+      searchCardCatalog(SEED_CARD_CATALOG, 'j卡').map((c) => c.id),
+    ).toEqual(['fubon-j']);
+
+    // Multi-token match across issuer and card name
+    expect(
+      searchCardCatalog(SEED_CARD_CATALOG, '玉山 uni').map((c) => c.id),
+    ).toEqual(['esun-unicard']);
+
+    expect(searchCardCatalog(SEED_CARD_CATALOG, '不存在的卡片')).toEqual([]);
+  });
+
+  it('summarizes card rule validity dates and detects expired rules against clock', () => {
+    const singleRangeCard: CardDefinition = {
+      id: 'single-range',
+      name: '單一效期卡',
+      issuer: '測試銀行',
+      version: 1,
+      verifiedAt: '2026-01-01',
+      supportedPaymentMethods: ['physical_card'],
+      rules: [
+        {
+          id: 'r-1',
+          label: '一般回饋',
+          layer: 'base',
+          ratePercent: 1,
+          currencyId: 'cashback',
+          validity: { validFrom: '2026-01-01', validTo: '2026-06-30' },
+        },
+      ],
+    };
+
+    expect(
+      summarizeCardRuleValidity(
+        singleRangeCard,
+        createFixedClock('2026-06-30T23:59:59Z'),
+      ),
+    ).toMatchObject({
+      summaryText: '2026-01-01 ~ 2026-06-30',
+      earliestValidFrom: '2026-01-01',
+      earliestValidTo: '2026-06-30',
+      latestValidTo: '2026-06-30',
+      hasExpiredRule: false,
+    });
+
+    expect(
+      summarizeCardRuleValidity(
+        singleRangeCard,
+        createFixedClock('2026-07-01T00:00:00Z'),
+      ),
+    ).toMatchObject({
+      summaryText: '2026-01-01 ~ 2026-06-30',
+      hasExpiredRule: true,
+    });
+
+    const multiRangeCard: CardDefinition = {
+      ...singleRangeCard,
+      id: 'multi-range',
+      rules: [
+        {
+          id: 'r-1',
+          label: '上半年度加碼',
+          layer: 'bonus',
+          ratePercent: 3,
+          currencyId: 'cashback',
+          validity: { validFrom: '2026-01-01', validTo: '2026-06-30' },
+        },
+        {
+          id: 'r-2',
+          label: '全年度基本',
+          layer: 'base',
+          ratePercent: 1,
+          currencyId: 'cashback',
+          validity: { validFrom: '2026-01-01', validTo: '2026-12-31' },
+        },
+      ],
+    };
+
+    expect(
+      summarizeCardRuleValidity(
+        multiRangeCard,
+        createFixedClock('2026-07-01T00:00:00Z'),
+      ),
+    ).toMatchObject({
+      summaryText: '最早至 2026-06-30（最晚至 2026-12-31）',
+      earliestValidTo: '2026-06-30',
+      latestValidTo: '2026-12-31',
+      hasExpiredRule: true,
+    });
+
+    const undatedCard: CardDefinition = {
+      ...singleRangeCard,
+      id: 'undated',
+      rules: [
+        {
+          id: 'r-undated',
+          label: '無效期規則',
+          layer: 'base',
+          ratePercent: 1,
+          currencyId: 'cashback',
+        },
+      ],
+    };
+
+    expect(
+      summarizeCardRuleValidity(
+        undatedCard,
+        createFixedClock('2026-06-15T12:00:00Z'),
+      ),
+    ).toMatchObject({
+      summaryText: '未設定效期',
+      hasExpiredRule: false,
     });
   });
 });

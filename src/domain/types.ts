@@ -84,6 +84,11 @@ export interface ForeignTransactionFeeInfo {
   ratePercent: number;
 }
 
+export interface RuleValidity {
+  validFrom?: string;
+  validTo?: string;
+}
+
 export interface RewardRule {
   id: string;
   label: string;
@@ -98,8 +103,15 @@ export interface RewardRule {
   planId?: string;
   requiredQualificationIds?: string[];
   foreignTransactionFeePercent?: number;
-  validFrom?: string;
-  validUntil?: string;
+  validity?: RuleValidity;
+}
+
+export interface CardValiditySummary {
+  summaryText: string;
+  earliestValidFrom?: string;
+  earliestValidTo?: string;
+  latestValidTo?: string;
+  hasExpiredRule: boolean;
 }
 
 export interface CardDefinition {
@@ -127,6 +139,11 @@ export interface CardCatalog {
 export interface Wallet {
   cardIds: string[];
   cardQualifications?: Record<string, string[]>;
+}
+
+export interface WalletState {
+  wallet: Wallet;
+  isInitialized: boolean;
 }
 
 export interface StorageAdapter {
@@ -167,4 +184,5 @@ export interface PaymentCombo {
 export interface EvaluateRewardsResult {
   scenario: SpendingScenario;
   topCombos: PaymentCombo[];
+  unownedBestCombo?: PaymentCombo | null;
 }

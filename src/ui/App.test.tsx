@@ -224,6 +224,472 @@ describe('Top-level App UI Seam', () => {
     expect(items[1]).toHaveTextContent('刷卡金');
   });
 
+  it('supports fuzzy Chinese/English alias search (711, 小七, px, jp) and 1-tap high-frequency quick shortcuts', async () => {
+    const user = userEvent.setup();
+    render(
+      <App
+        storage={createPrepopulatedStorage(SAMPLE_WALLET.cardIds)}
+        clock={createFixedClock('2026-06-15T12:00:00Z')}
+      />,
+    );
+
+    const searchInput = screen.getByRole('searchbox', {
+      name: '搜尋消費場景或精選商家',
+    });
+
+    // Search '711' -> hits 7-ELEVEN
+    await user.type(searchInput, '711');
+    const suggestions711 = screen.getByRole('list', { name: '搜尋建議' });
+    await user.click(
+      within(suggestions711).getByRole('button', { name: /7-ELEVEN/ }),
+    );
+    expect(
+      screen.getByRole('heading', { name: /7-ELEVEN・最佳刷卡組合/ }),
+    ).toBeInTheDocument();
+    const sevenItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(sevenItems[0]).toHaveTextContent('玉山 Unicard');
+    expect(sevenItems[0]).toHaveTextContent('LINE Pay');
+    expect(sevenItems[0]).toHaveTextContent('3.5%');
+
+    // Search '小七' -> also hits 7-ELEVEN
+    await user.type(searchInput, '小七');
+    expect(
+      within(screen.getByRole('list', { name: '搜尋建議' })).getByRole(
+        'button',
+        { name: /7-ELEVEN/ },
+      ),
+    ).toBeInTheDocument();
+    await user.clear(searchInput);
+
+    // Search 'px' -> hits 全聯福利中心
+    await user.type(searchInput, 'px');
+    await user.click(
+      within(screen.getByRole('list', { name: '搜尋建議' })).getByRole(
+        'button',
+        { name: /全聯福利中心/ },
+      ),
+    );
+    expect(
+      screen.getByRole('heading', { name: /全聯福利中心・最佳刷卡組合/ }),
+    ).toBeInTheDocument();
+    const pxItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(pxItems[0]).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(pxItems[0]).toHaveTextContent('實體刷卡');
+    expect(pxItems[0]).toHaveTextContent('2.0%');
+
+    // Search 'jp' -> hits 日本實體商店
+    await user.type(searchInput, 'jp');
+    await user.click(
+      within(screen.getByRole('list', { name: '搜尋建議' })).getByRole(
+        'button',
+        { name: /日本實體商店/ },
+      ),
+    );
+    expect(
+      screen.getByRole('heading', { name: /日本實體商店・最佳刷卡組合/ }),
+    ).toBeInTheDocument();
+    const jpItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(jpItems[0]).toHaveTextContent('台北富邦 J 卡');
+    expect(jpItems[0]).toHaveTextContent('3.5%');
+
+    // 1-tap quick shortcuts work directly below the search box
+    const shortcutGroup = screen.getByRole('group', {
+      name: '高頻消費場景捷徑',
+    });
+    expect(
+      within(shortcutGroup).getByRole('button', { name: '超商消費' }),
+    ).toBeInTheDocument();
+    expect(
+      within(shortcutGroup).getByRole('button', { name: '加油' }),
+    ).toBeInTheDocument();
+    expect(
+      within(shortcutGroup).getByRole('button', { name: '交通' }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(shortcutGroup).getByRole('button', { name: '全聯' }),
+    );
+    expect(
+      screen.getByRole('heading', { name: /全聯福利中心・最佳刷卡組合/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('offers 1-tap category fallback options when searching an unknown merchant name (e.g. 巷口拉麵)', async () => {
+    const user = userEvent.setup();
+    render(
+      <App
+        storage={createPrepopulatedStorage(SAMPLE_WALLET.cardIds)}
+        clock={createFixedClock('2026-06-15T12:00:00Z')}
+      />,
+    );
+
+    const searchInput = screen.getByRole('searchbox', {
+      name: '搜尋消費場景或精選商家',
+    });
+
+    await user.type(searchInput, '巷口拉麵');
+
+    const fallbackRegion = screen.getByRole('region', {
+      name: '未收錄商家分類回退',
+    });
+    expect(fallbackRegion).toHaveTextContent('巷口拉麵');
+
+    const fallbackButtons = within(fallbackRegion).getAllByRole('button');
+    expect(fallbackButtons[0]).toHaveTextContent('國內餐飲');
+    expect(fallbackButtons[1]).toHaveTextContent('國內一般消費');
+
+    await user.click(fallbackButtons[0]!);
+
+    expect(searchInput).toHaveValue('');
+    expect(
+      screen.getByRole('heading', { name: /國內餐飲・最佳刷卡組合/ }),
+    ).toBeInTheDocument();
+    const diningItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(diningItems[0]).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(diningItems[0]).toHaveTextContent('3.3%');
+  });
+
+  it('filters results live via Payment Method quick filter pills', async () => {
+    const user = userEvent.setup();
+    render(
+      <App
+        storage={createPrepopulatedStorage(SAMPLE_WALLET.cardIds)}
+        clock={createFixedClock('2026-06-15T12:00:00Z')}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
+
+    const filterGroup = screen.getByRole('group', { name: '支付方式篩選' });
+    expect(
+      within(filterGroup).getByRole('button', { name: '全部' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    // Filter to LINE Pay only
+    await user.click(
+      within(filterGroup).getByRole('button', { name: 'LINE Pay' }),
+    );
+    expect(
+      within(filterGroup).getByRole('button', { name: 'LINE Pay' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    const linePayItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(linePayItems).toHaveLength(3);
+    for (const item of linePayItems) {
+      expect(item).toHaveTextContent('LINE Pay');
+    }
+    expect(linePayItems[0]).toHaveTextContent('台新 @GoGo 卡');
+    expect(linePayItems[0]).toHaveTextContent('2.8%');
+
+    // Filter to 實體刷卡 only
+    await user.click(
+      within(filterGroup).getByRole('button', { name: '實體刷卡' }),
+    );
+    const physicalItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(physicalItems).toHaveLength(3);
+    for (const item of physicalItems) {
+      expect(item).toHaveTextContent('實體刷卡');
+    }
+    expect(physicalItems[0]).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(physicalItems[0]).toHaveTextContent('3.3%');
+
+    // Reset to 全部
+    await user.click(within(filterGroup).getByRole('button', { name: '全部' }));
+    const allItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(allItems[0]).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(allItems[1]).toHaveTextContent('台新 @GoGo 卡');
+    expect(allItems[1]).toHaveTextContent('LINE Pay');
+  });
+
+  it('surfaces Merchant Payment Acceptance restrictions and General Spend Exclusion in LookupView', async () => {
+    const user = userEvent.setup();
+    render(
+      <App
+        storage={createPrepopulatedStorage(SAMPLE_WALLET.cardIds)}
+        clock={createFixedClock('2026-06-15T12:00:00Z')}
+      />,
+    );
+
+    // Select 全聯 (both Merchant Payment Acceptance and General Spend Exclusion)
+    await user.click(screen.getByRole('button', { name: '全聯' }));
+    expect(screen.getByText(/商家收款限制/)).toBeInTheDocument();
+    expect(screen.getAllByText(/非一般消費排除/).length).toBeGreaterThanOrEqual(
+      1,
+    );
+
+    const pxItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(pxItems[0]).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(pxItems[0]).toHaveTextContent('2.0%');
+    expect(pxItems[0]).not.toHaveTextContent('非一般消費排除');
+    expect(pxItems[1]).toHaveTextContent('0.0%');
+    expect(pxItems[1]).toHaveTextContent('非一般消費排除');
+
+    // Filtering 全聯 by unsupported LINE Pay shows empty acceptance message
+    const filterGroup = screen.getByRole('group', { name: '支付方式篩選' });
+    await user.click(
+      within(filterGroup).getByRole('button', { name: 'LINE Pay' }),
+    );
+    expect(
+      screen.queryByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/不支援「LINE Pay」/)).toBeInTheDocument();
+
+    // Reset filter and select 水電繳費 (General Spend Exclusion for all payment methods)
+    await user.click(within(filterGroup).getByRole('button', { name: '全部' }));
+    await user.click(screen.getByRole('button', { name: '水電繳費' }));
+    const utilItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    for (const item of utilItems) {
+      expect(item).toHaveTextContent('0.0%');
+      expect(item).toHaveTextContent('非一般消費排除');
+    }
+
+    // Search 好市多 (Costco requires fubon-costco -> empty with default wallet)
+    const searchInput = screen.getByRole('searchbox', {
+      name: '搜尋消費場景或精選商家',
+    });
+    await user.type(searchInput, 'costco');
+    await user.click(
+      within(screen.getByRole('list', { name: '搜尋建議' })).getByRole(
+        'button',
+        { name: /好市多/ },
+      ),
+    );
+    expect(
+      screen.queryByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/好市多.*商家收款限制/)).toBeInTheDocument();
+  });
+
+  it('shows 1-step empty-wallet onboarding on first visit and lets user select cards with local persistence', async () => {
+    const user = userEvent.setup();
+    const storage = createMemoryStorage();
+    const clock = createFixedClock('2026-06-15T12:00:00Z');
+
+    const { unmount } = render(<App storage={storage} clock={clock} />);
+
+    // First visit with empty storage shows 1-step onboarding
+    expect(
+      screen.getByRole('heading', { name: '建立我的卡包' }),
+    ).toBeInTheDocument();
+
+    // Select 2 specific cards from catalog
+    await user.click(
+      screen.getByRole('checkbox', { name: /國泰世華 CUBE 卡/ }),
+    );
+    await user.click(screen.getByRole('checkbox', { name: /玉山 Unicard/ }));
+    await user.click(screen.getByRole('button', { name: /完成建立卡包/ }));
+
+    // Enters lookup view comparing only the 2 selected cards
+    expect(
+      screen.queryByRole('heading', { name: '建立我的卡包' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/已比較卡包 2 張卡/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
+    const items = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(items[1]).toHaveTextContent('玉山 Unicard');
+
+    // Remounting restores persisted wallet without showing onboarding again
+    unmount();
+    render(<App storage={storage} clock={clock} />);
+    expect(
+      screen.queryByRole('heading', { name: '建立我的卡包' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/已比較卡包 2 張卡/)).toBeInTheDocument();
+  });
+
+  it('lets first-visit user load sample wallet in one click from onboarding and persists across remount', async () => {
+    const user = userEvent.setup();
+    const storage = createMemoryStorage();
+    const clock = createFixedClock('2026-06-15T12:00:00Z');
+
+    const { unmount } = render(<App storage={storage} clock={clock} />);
+
+    expect(
+      screen.getByRole('heading', { name: '建立我的卡包' }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '載入範例卡包' }));
+
+    expect(
+      screen.queryByRole('heading', { name: '建立我的卡包' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/已比較卡包 4 張卡/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
+    const items = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent('國泰世華 CUBE 卡');
+
+    // Remounting skips onboarding and preserves sample wallet
+    unmount();
+    render(<App storage={storage} clock={clock} />);
+    expect(
+      screen.queryByRole('heading', { name: '建立我的卡包' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/已比較卡包 4 張卡/)).toBeInTheDocument();
+  });
+
+  it('searches catalog, shows issuer/verified date/rule validity summary, toggles cards in/out, and persists across remount', async () => {
+    const user = userEvent.setup();
+    const storage = createPrepopulatedStorage(['cathay-cube', 'fubon-j']);
+    const clock = createFixedClock('2026-06-15T12:00:00Z');
+
+    const { unmount } = render(<App storage={storage} clock={clock} />);
+
+    // Open Wallet view
+    const primaryNav = screen.getByRole('navigation', { name: '主導覽' });
+    await user.click(within(primaryNav).getByRole('button', { name: '我的卡包' }));
+
+    const catalogList = screen.getByRole('list', { name: '卡片目錄列表' });
+    expect(within(catalogList).getAllByRole('listitem')).toHaveLength(4);
+
+    // Verify metadata: issuer, verifiedAt, and rule validity summary are clearly shown
+    const cubeCheckbox = screen.getByRole('checkbox', {
+      name: /國泰世華 CUBE 卡/,
+    });
+    const gogoCheckbox = screen.getByRole('checkbox', {
+      name: /台新 @GoGo 卡/,
+    });
+    const fubonCheckbox = screen.getByRole('checkbox', {
+      name: /台北富邦 J 卡/,
+    });
+
+    expect(cubeCheckbox).toBeChecked();
+    expect(fubonCheckbox).toBeChecked();
+    expect(gogoCheckbox).not.toBeChecked();
+
+    expect(catalogList).toHaveTextContent('國泰世華');
+    expect(catalogList).toHaveTextContent('2026-01-01');
+    expect(catalogList).toHaveTextContent('2026-01-01 ~ 2026-06-30');
+    expect(catalogList).toHaveTextContent('最早至 2026-06-30（最晚至 2026-12-31）');
+
+    // Search catalog for '台新' -> filters down to @GoGo card and toggle it ON
+    const searchInput = screen.getByRole('searchbox', { name: '搜尋卡片目錄' });
+    await user.type(searchInput, '台新');
+    expect(within(catalogList).getAllByRole('listitem')).toHaveLength(1);
+    await user.click(screen.getByRole('checkbox', { name: /台新 @GoGo 卡/ }));
+    expect(
+      screen.getByRole('checkbox', { name: /台新 @GoGo 卡/ }),
+    ).toBeChecked();
+
+    // Clear search and remove CUBE card from wallet
+    await user.clear(searchInput);
+    expect(within(catalogList).getAllByRole('listitem')).toHaveLength(4);
+    await user.click(
+      screen.getByRole('checkbox', { name: /國泰世華 CUBE 卡/ }),
+    );
+    expect(
+      screen.getByRole('checkbox', { name: /國泰世華 CUBE 卡/ }),
+    ).not.toBeChecked();
+
+    // Switch back to Lookup view -> Top 3 reflects updated wallet immediately
+    await user.click(within(primaryNav).getByRole('button', { name: '查回饋' }));
+    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
+    const lookupItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(lookupItems).toHaveLength(2);
+    expect(lookupItems[0]).toHaveTextContent('台新 @GoGo 卡');
+    expect(lookupItems[1]).toHaveTextContent('台北富邦 J 卡');
+
+    // Remount App (simulate browser reload) -> persisted wallet state is restored intact
+    unmount();
+    window.location.hash = '#/wallet';
+    render(<App storage={storage} clock={clock} />);
+
+    expect(
+      screen.getByRole('checkbox', { name: /台新 @GoGo 卡/ }),
+    ).toBeChecked();
+    expect(
+      screen.getByRole('checkbox', { name: /台北富邦 J 卡/ }),
+    ).toBeChecked();
+    expect(
+      screen.getByRole('checkbox', { name: /國泰世華 CUBE 卡/ }),
+    ).not.toBeChecked();
+  });
+
+  it('strictly ranks only wallet cards in Top 3 and reveals best unowned catalog combo via bottom toggle without mixing it into Top 3', async () => {
+    const user = userEvent.setup();
+    // Wallet holds only fubon-j and esun-unicard; CUBE (3.3% dining) and @GoGo (3.8% online) are unowned
+    const storage = createPrepopulatedStorage(['fubon-j', 'esun-unicard']);
+    const clock = createFixedClock('2026-06-15T12:00:00Z');
+
+    render(<App storage={storage} clock={clock} />);
+
+    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
+
+    // Top 3 strictly excludes unowned CUBE card
+    const topList = screen.getByRole('list', { name: '推薦刷卡組合前三名' });
+    const ownedItems = within(topList).getAllByRole('listitem');
+    expect(ownedItems).toHaveLength(2);
+    expect(ownedItems[0]).toHaveTextContent('玉山 Unicard');
+    expect(ownedItems[1]).toHaveTextContent('台北富邦 J 卡');
+    expect(screen.queryByText('國泰世華 CUBE 卡')).not.toBeInTheDocument();
+
+    // Bottom switch is OFF by default
+    const unownedSwitch = screen.getByRole('switch', {
+      name: /也看看未持有卡片的目錄最佳解/,
+    });
+    expect(unownedSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(
+      screen.queryByRole('region', { name: '未持有卡片目錄最佳解' }),
+    ).not.toBeInTheDocument();
+
+    // Turning switch ON reveals best unowned catalog card separately without altering Top 3
+    await user.click(unownedSwitch);
+    expect(unownedSwitch).toHaveAttribute('aria-checked', 'true');
+    expect(within(topList).getAllByRole('listitem')).toHaveLength(2);
+    expect(topList).not.toHaveTextContent('國泰世華 CUBE 卡');
+
+    const unownedRegion = screen.getByRole('region', {
+      name: '未持有卡片目錄最佳解',
+    });
+    expect(unownedRegion).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(unownedRegion).toHaveTextContent('實體刷卡');
+    expect(unownedRegion).toHaveTextContent('3.3%');
+    expect(unownedRegion).toHaveTextContent('小樹點');
+
+    // Switching scenario updates the unowned reference card too
+    await user.click(screen.getByRole('button', { name: '網購消費' }));
+    expect(unownedRegion).toHaveTextContent('台新 @GoGo 卡');
+    expect(unownedRegion).toHaveTextContent('3.8%');
+    expect(unownedRegion).toHaveTextContent('台新 Point');
+    expect(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).not.toHaveTextContent('台新 @GoGo 卡');
+
+    // Turning switch OFF hides unowned catalog reference
+    await user.click(unownedSwitch);
+    expect(
+      screen.queryByRole('region', { name: '未持有卡片目錄最佳解' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('displays a prominent switchable plan badge only when the winning combo requires switching plans', async () => {
     const user = userEvent.setup();
     render(
@@ -526,216 +992,5 @@ describe('Top-level App UI Seam', () => {
     expect(expiredDayItems[0]).toHaveTextContent('權益已過期／待確認');
     expect(expiredDayItems[1]).toHaveTextContent('全年權益卡');
     expect(expiredDayItems[1]).not.toHaveTextContent('權益已過期／待確認');
-  });
-
-  it('shows 1-step empty-wallet onboarding on first visit and lets user select cards with local persistence', async () => {
-    const user = userEvent.setup();
-    const storage = createMemoryStorage();
-    const clock = createFixedClock('2026-06-15T12:00:00Z');
-
-    const { unmount } = render(<App storage={storage} clock={clock} />);
-
-    // First visit with empty storage shows 1-step onboarding
-    expect(
-      screen.getByRole('heading', { name: '建立我的卡包' }),
-    ).toBeInTheDocument();
-
-    // Select 2 specific cards from catalog
-    await user.click(
-      screen.getByRole('checkbox', { name: /國泰世華 CUBE 卡/ }),
-    );
-    await user.click(screen.getByRole('checkbox', { name: /玉山 Unicard/ }));
-    await user.click(screen.getByRole('button', { name: /完成建立卡包/ }));
-
-    // Enters lookup view comparing only the 2 selected cards
-    expect(
-      screen.queryByRole('heading', { name: '建立我的卡包' }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText(/已比較卡包 2 張卡/)).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
-    const items = within(
-      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
-    ).getAllByRole('listitem');
-    expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent('國泰世華 CUBE 卡');
-    expect(items[1]).toHaveTextContent('玉山 Unicard');
-
-    // Remounting restores persisted wallet without showing onboarding again
-    unmount();
-    render(<App storage={storage} clock={clock} />);
-    expect(
-      screen.queryByRole('heading', { name: '建立我的卡包' }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText(/已比較卡包 2 張卡/)).toBeInTheDocument();
-  });
-
-  it('lets first-visit user load sample wallet in one click from onboarding and persists across remount', async () => {
-    const user = userEvent.setup();
-    const storage = createMemoryStorage();
-    const clock = createFixedClock('2026-06-15T12:00:00Z');
-
-    const { unmount } = render(<App storage={storage} clock={clock} />);
-
-    expect(
-      screen.getByRole('heading', { name: '建立我的卡包' }),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: '載入範例卡包' }));
-
-    expect(
-      screen.queryByRole('heading', { name: '建立我的卡包' }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText(/已比較卡包 4 張卡/)).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
-    const items = within(
-      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
-    ).getAllByRole('listitem');
-    expect(items).toHaveLength(3);
-    expect(items[0]).toHaveTextContent('國泰世華 CUBE 卡');
-
-    // Remounting skips onboarding and preserves sample wallet
-    unmount();
-    render(<App storage={storage} clock={clock} />);
-    expect(
-      screen.queryByRole('heading', { name: '建立我的卡包' }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText(/已比較卡包 4 張卡/)).toBeInTheDocument();
-  });
-
-  it('searches catalog, shows issuer/verified date/rule validity summary, toggles cards in/out, and persists across remount', async () => {
-    const user = userEvent.setup();
-    const storage = createPrepopulatedStorage(['cathay-cube', 'fubon-j']);
-    const clock = createFixedClock('2026-06-15T12:00:00Z');
-
-    const { unmount } = render(<App storage={storage} clock={clock} />);
-
-    // Open Wallet view
-    const primaryNav = screen.getByRole('navigation', { name: '主導覽' });
-    await user.click(within(primaryNav).getByRole('button', { name: '我的卡包' }));
-
-    const catalogList = screen.getByRole('list', { name: '卡片目錄列表' });
-    expect(within(catalogList).getAllByRole('listitem')).toHaveLength(4);
-
-    // Verify metadata: issuer, verifiedAt, and rule validity summary are clearly shown
-    const cubeCheckbox = screen.getByRole('checkbox', {
-      name: /國泰世華 CUBE 卡/,
-    });
-    const gogoCheckbox = screen.getByRole('checkbox', {
-      name: /台新 @GoGo 卡/,
-    });
-    const fubonCheckbox = screen.getByRole('checkbox', {
-      name: /台北富邦 J 卡/,
-    });
-
-    expect(cubeCheckbox).toBeChecked();
-    expect(fubonCheckbox).toBeChecked();
-    expect(gogoCheckbox).not.toBeChecked();
-
-    expect(catalogList).toHaveTextContent('國泰世華');
-    expect(catalogList).toHaveTextContent('2026-01-01');
-    expect(catalogList).toHaveTextContent('2026-01-01 ~ 2026-06-30');
-    expect(catalogList).toHaveTextContent('最早至 2026-06-30（最晚至 2026-12-31）');
-
-    // Search catalog for '台新' -> filters down to @GoGo card and toggle it ON
-    const searchInput = screen.getByRole('searchbox', { name: '搜尋卡片目錄' });
-    await user.type(searchInput, '台新');
-    expect(within(catalogList).getAllByRole('listitem')).toHaveLength(1);
-    await user.click(screen.getByRole('checkbox', { name: /台新 @GoGo 卡/ }));
-    expect(
-      screen.getByRole('checkbox', { name: /台新 @GoGo 卡/ }),
-    ).toBeChecked();
-
-    // Clear search and remove CUBE card from wallet
-    await user.clear(searchInput);
-    expect(within(catalogList).getAllByRole('listitem')).toHaveLength(4);
-    await user.click(
-      screen.getByRole('checkbox', { name: /國泰世華 CUBE 卡/ }),
-    );
-    expect(
-      screen.getByRole('checkbox', { name: /國泰世華 CUBE 卡/ }),
-    ).not.toBeChecked();
-
-    // Switch back to Lookup view -> Top 3 reflects updated wallet immediately
-    await user.click(within(primaryNav).getByRole('button', { name: '查回饋' }));
-    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
-    const lookupItems = within(
-      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
-    ).getAllByRole('listitem');
-    expect(lookupItems).toHaveLength(2);
-    expect(lookupItems[0]).toHaveTextContent('台新 @GoGo 卡');
-    expect(lookupItems[1]).toHaveTextContent('台北富邦 J 卡');
-
-    // Remount App (simulate browser reload) -> persisted wallet state is restored intact
-    unmount();
-    window.location.hash = '#/wallet';
-    render(<App storage={storage} clock={clock} />);
-
-    expect(
-      screen.getByRole('checkbox', { name: /台新 @GoGo 卡/ }),
-    ).toBeChecked();
-    expect(
-      screen.getByRole('checkbox', { name: /台北富邦 J 卡/ }),
-    ).toBeChecked();
-    expect(
-      screen.getByRole('checkbox', { name: /國泰世華 CUBE 卡/ }),
-    ).not.toBeChecked();
-  });
-
-  it('strictly ranks only wallet cards in Top 3 and reveals best unowned catalog combo via bottom toggle without mixing it into Top 3', async () => {
-    const user = userEvent.setup();
-    // Wallet holds only fubon-j and esun-unicard; CUBE (3.3% dining) and @GoGo (3.8% online) are unowned
-    const storage = createPrepopulatedStorage(['fubon-j', 'esun-unicard']);
-    const clock = createFixedClock('2026-06-15T12:00:00Z');
-
-    render(<App storage={storage} clock={clock} />);
-
-    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
-
-    // Top 3 strictly excludes unowned CUBE card
-    const topList = screen.getByRole('list', { name: '推薦刷卡組合前三名' });
-    const ownedItems = within(topList).getAllByRole('listitem');
-    expect(ownedItems).toHaveLength(2);
-    expect(ownedItems[0]).toHaveTextContent('玉山 Unicard');
-    expect(ownedItems[1]).toHaveTextContent('台北富邦 J 卡');
-    expect(screen.queryByText('國泰世華 CUBE 卡')).not.toBeInTheDocument();
-
-    // Bottom switch is OFF by default
-    const unownedSwitch = screen.getByRole('switch', {
-      name: /也看看未持有卡片的目錄最佳解/,
-    });
-    expect(unownedSwitch).toHaveAttribute('aria-checked', 'false');
-    expect(
-      screen.queryByRole('region', { name: '未持有卡片目錄最佳解' }),
-    ).not.toBeInTheDocument();
-
-    // Turning switch ON reveals best unowned catalog card separately without altering Top 3
-    await user.click(unownedSwitch);
-    expect(unownedSwitch).toHaveAttribute('aria-checked', 'true');
-    expect(within(topList).getAllByRole('listitem')).toHaveLength(2);
-    expect(topList).not.toHaveTextContent('國泰世華 CUBE 卡');
-
-    const unownedRegion = screen.getByRole('region', {
-      name: '未持有卡片目錄最佳解',
-    });
-    expect(unownedRegion).toHaveTextContent('國泰世華 CUBE 卡');
-    expect(unownedRegion).toHaveTextContent('實體刷卡');
-    expect(unownedRegion).toHaveTextContent('3.3%');
-    expect(unownedRegion).toHaveTextContent('小樹點');
-
-    // Switching scenario updates the unowned reference card too
-    await user.click(screen.getByRole('button', { name: '網購消費' }));
-    expect(unownedRegion).toHaveTextContent('台新 @GoGo 卡');
-    expect(unownedRegion).toHaveTextContent('3.8%');
-    expect(
-      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
-    ).not.toHaveTextContent('台新 @GoGo 卡');
-
-    // Turning switch OFF hides unowned catalog reference
-    await user.click(unownedSwitch);
-    expect(
-      screen.queryByRole('region', { name: '未持有卡片目錄最佳解' }),
-    ).not.toBeInTheDocument();
   });
 });

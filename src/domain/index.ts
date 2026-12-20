@@ -1,4 +1,10 @@
 export { evaluateRewards } from './evaluateRewards';
+export {
+  getChannelPaymentMethods,
+  getQuickShortcuts,
+  merchantToScenario,
+  searchScenarios,
+} from './scenarios';
 export { createFixedClock, createMemoryStorage } from './adapters';
 export {
   CARD_QUALIFICATIONS_STORAGE_KEY,
@@ -16,7 +22,7 @@ export {
   toggleCardInWallet,
   WALLET_STORAGE_KEY,
 } from './walletState';
-export { PAYMENT_METHOD_LABELS } from './types';
+export { PAYMENT_METHOD_LABELS, SPEND_CATEGORY_LABELS } from './types';
 export type {
   BonusMode,
   CardCatalog,
@@ -27,6 +33,9 @@ export type {
   EvaluateRewardsInput,
   EvaluateRewardsResult,
   ForeignTransactionFeeInfo,
+  GeneralSpendExclusion,
+  Merchant,
+  MerchantPaymentAcceptance,
   PaymentCombo,
   PaymentMethod,
   RewardCurrency,
@@ -34,6 +43,8 @@ export type {
   RewardLayer,
   RewardRule,
   RuleValidity,
+  ScenarioSearchMatch,
+  ScenarioSearchResult,
   SpendCategory,
   SpendChannel,
   SpendingScenario,

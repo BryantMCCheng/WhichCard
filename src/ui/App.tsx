@@ -1,0 +1,182 @@
+import { Moon, Search, Settings, Sun, Wallet as WalletIcon } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { SAMPLE_WALLET, SEED_CARD_CATALOG } from '../data';
+import {
+  evaluateRewards,
+  type CardCatalog,
+  type Clock,
+  type StorageAdapter,
+  type Wallet,
+} from '../domain';
+import { createBrowserStorage, createSystemClock } from './adapters';
+import { useHashView, type AppView } from './useHashView';
+import { useTheme } from './useTheme';
+import { LookupView } from './views/LookupView';
+import { SettingsView } from './views/SettingsView';
+import { WalletView } from './views/WalletView';
+
+export interface AppProps {
+  storage?: StorageAdapter;
+  clock?: Clock;
+  catalog?: CardCatalog;
+}
+
+const NAV_ITEMS: ReadonlyArray<{
+  view: AppView;
+  label: string;
+  Icon: typeof Search;
+}> = [
+  { view: 'lookup', label: '查回饋', Icon: Search },
+  { view: 'wallet', label: '我的卡包', Icon: WalletIcon },
+  { view: 'settings', label: '設定', Icon: Settings },
+];
+
+export function App({
+  storage: providedStorage,
+  clock: providedClock,
+  catalog: providedCatalog,
+}: AppProps) {
+  const storage = useMemo(
+    () => providedStorage ?? createBrowserStorage(),
+    [providedStorage],
+  );
+  const clock = useMemo(
+    () => providedClock ?? createSystemClock(),
+    [providedClock],
+  );
+  const catalog = providedCatalog ?? SEED_CARD_CATALOG;
+
+  const [activeView, setActiveView] = useHashView();
+  const {
+    preference: themePreference,
+    resolvedTheme,
+    setPreference: setThemePreference,
+    toggleLightDark,
+  } = useTheme(storage);
+
+  const wallet: Wallet = useMemo(() => {
+    const availableCardIds = new Set(catalog.cards.map((card) => card.id));
+    const sampleIdsInCatalog = SAMPLE_WALLET.cardIds.filter((id) =>
+      availableCardIds.has(id),
+    );
+    return {
+      cardIds:
+        sampleIdsInCatalog.length > 0
+          ? sampleIdsInCatalog
+          : catalog.cards.map((card) => card.id),
+    };
+  }, [catalog]);
+
+  const walletCards = useMemo(() => {
+    const walletSet = new Set(wallet.cardIds);
+    return catalog.cards.filter((card) => walletSet.has(card.id));
+  }, [catalog.cards, wallet.cardIds]);
+
+  const [selectedScenarioId, setSelectedScenarioId] = useState<string>(
+    () => catalog.scenarios[0]?.id ?? '',
+  );
+
+  const activeScenario = useMemo(
+    () =>
+      catalog.scenarios.find((s) => s.id === selectedScenarioId) ??
+      catalog.scenarios[0],
+    [catalog.scenarios, selectedScenarioId],
+  );
+
+  const evaluation = useMemo(() => {
+    if (!activeScenario) {
+      return null;
+    }
+    return evaluateRewards({
+      scenario: activeScenario,
+      catalog,
+      wallet,
+      clock,
+    });
+  }, [activeScenario, catalog, wallet, clock]);
+
+  return (
+    <div
+      data-theme={resolvedTheme}
+      className="min-h-screen bg-slate-50 text-slate-950 antialiased dark:bg-slate-950 dark:text-slate-50"
+    >
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
+        <div className="mx-auto flex h-14 max-w-3xl items-center justify-between px-4">
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-sm font-black text-emerald-400 dark:bg-emerald-400 dark:text-slate-950">
+              W
+            </span>
+            <div>
+              <h1 className="text-base font-extrabold leading-none tracking-tight text-slate-950 dark:text-white">
+                WhichCard
+              </h1>
+              <p className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                台灣信用卡回饋快查
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            aria-label={`切換深淺主題（目前：${resolvedTheme === 'dark' ? '深色' : '淺色'}）`}
+            onClick={toggleLightDark}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-800 transition hover:border-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-slate-500 dark:hover:bg-slate-800"
+          >
+            {resolvedTheme === 'dark' ? (
+              <Sun className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Moon className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+      </header>
+
+      <nav
+        aria-label="主導覽"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm md:static md:border-t-0 md:border-b md:bg-white md:pb-0 dark:border-slate-800 dark:bg-slate-950/95 md:dark:bg-slate-950"
+      >
+        <div className="mx-auto grid max-w-3xl grid-cols-3 md:flex md:gap-2 md:px-4 md:py-2">
+          {NAV_ITEMS.map(({ view, label, Icon }) => {
+            const isCurrent = activeView === view;
+            return (
+              <button
+                key={view}
+                type="button"
+                aria-current={isCurrent ? 'page' : undefined}
+                onClick={() => setActiveView(view)}
+                className={
+                  isCurrent
+                    ? 'flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-bold text-emerald-700 transition md:min-h-10 md:flex-row md:gap-2 md:rounded-xl md:bg-slate-900 md:px-4 md:text-sm md:text-white dark:text-emerald-400 md:dark:bg-emerald-500 md:dark:text-slate-950'
+                    : 'flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-medium text-slate-600 transition hover:text-slate-950 md:min-h-10 md:flex-row md:gap-2 md:rounded-xl md:px-4 md:text-sm md:hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white md:dark:hover:bg-slate-900'
+                }
+              >
+                <Icon className="h-5 w-5 md:h-4 md:w-4" aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      <main className="mx-auto max-w-3xl px-4 pt-5 pb-24 md:pb-10">
+        {activeView === 'lookup' && (
+          <LookupView
+            scenarios={catalog.scenarios}
+            selectedScenarioId={activeScenario?.id ?? ''}
+            onSelectScenario={setSelectedScenarioId}
+            topCombos={evaluation?.topCombos ?? []}
+            walletCardCount={wallet.cardIds.length}
+          />
+        )}
+        {activeView === 'wallet' && <WalletView cards={walletCards} />}
+        {activeView === 'settings' && (
+          <SettingsView
+            themePreference={themePreference}
+            resolvedTheme={resolvedTheme}
+            onChangeTheme={setThemePreference}
+          />
+        )}
+      </main>
+    </div>
+  );
+}

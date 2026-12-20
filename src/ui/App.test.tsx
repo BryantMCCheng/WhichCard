@@ -212,4 +212,305 @@ describe('Top-level App UI Seam', () => {
     expect(items[1]).toHaveTextContent('4.5%');
     expect(items[1]).toHaveTextContent('刷卡金');
   });
+
+  it('displays a prominent switchable plan badge only when the winning combo requires switching plans', async () => {
+    const user = userEvent.setup();
+    render(
+      <App
+        storage={createMemoryStorage()}
+        clock={createFixedClock('2026-06-15T12:00:00Z')}
+      />,
+    );
+
+    // Domestic dining: CUBE wins with 樂饗購 plan (3.3%)
+    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
+    const diningItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(diningItems[0]).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(diningItems[0]).toHaveTextContent('需切換至『樂饗購』方案');
+    // Non-plan cards must not display a switchable plan badge
+    expect(diningItems[1]).not.toHaveTextContent('需切換至');
+
+    // Domestic general: no plan matches on CUBE, so no combo shows switchable plan badge
+    await user.click(screen.getByRole('button', { name: '國內一般消費' }));
+    const generalItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    for (const item of generalItems) {
+      expect(item).not.toHaveTextContent('需切換至');
+    }
+  });
+
+  it('toggles per-card qualifications (tiers and tasks) in WalletView, updates LookupView rankings immediately, and persists via StorageAdapter', async () => {
+    const user = userEvent.setup();
+    const storage = createMemoryStorage();
+    const clock = createFixedClock('2026-06-15T12:00:00Z');
+
+    const { unmount } = render(<App storage={storage} clock={clock} />);
+
+    // Baseline on 國內餐飲: CUBE (Level 3 default) 3.3% > @GoGo (autopay default) 2.8%
+    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
+    const initialItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(initialItems[0]).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(initialItems[0]).toHaveTextContent('3.3%');
+    expect(initialItems[1]).toHaveTextContent('台新 @GoGo 卡');
+    expect(initialItems[1]).toHaveTextContent('2.8%');
+
+    // Navigate to WalletView and switch CUBE to Level 1
+    const primaryNav = screen.getByRole('navigation', { name: '主導覽' });
+    await user.click(within(primaryNav).getByRole('button', { name: '我的卡包' }));
+
+    const lv3Radio = screen.getByRole('radio', { name: /Level 3/ });
+    const lv1Radio = screen.getByRole('radio', { name: /Level 1/ });
+    expect(lv3Radio).toBeChecked();
+    expect(lv1Radio).not.toBeChecked();
+
+    await user.click(lv1Radio);
+    expect(lv1Radio).toBeChecked();
+
+    // Return to LookupView: @GoGo (2.8%) overtakes CUBE (now 2.0%)
+    await user.click(within(primaryNav).getByRole('button', { name: '查回饋' }));
+    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
+    const afterTierItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(afterTierItems[0]).toHaveTextContent('台新 @GoGo 卡');
+    expect(afterTierItems[0]).toHaveTextContent('2.8%');
+    expect(
+      afterTierItems.find((el) => el.textContent?.includes('國泰世華 CUBE 卡')),
+    ).toHaveTextContent('2.0%');
+
+    // Navigate to WalletView and uncheck @GoGo autopay task
+    await user.click(within(primaryNav).getByRole('button', { name: '我的卡包' }));
+    const autopayCheckbox = screen.getByRole('checkbox', {
+      name: /台新帳戶自動扣繳/,
+    });
+    expect(autopayCheckbox).toBeChecked();
+    await user.click(autopayCheckbox);
+    expect(autopayCheckbox).not.toBeChecked();
+
+    // Return to LookupView on 網購消費: @GoGo drops from 3.8% to 0.3%
+    await user.click(within(primaryNav).getByRole('button', { name: '查回饋' }));
+    await user.click(screen.getByRole('button', { name: '網購消費' }));
+    const onlineItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(onlineItems[0]).not.toHaveTextContent('台新 @GoGo 卡');
+
+    // Remount App with same storage: modified qualifications persist
+    unmount();
+    window.location.hash = '#/lookup';
+    render(<App storage={storage} clock={clock} />);
+    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
+    const persistedItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    // Persisted: Unicard (2.0%, no switchable plan) beats CUBE Lv1 (2.0%, requires plan); @GoGo (0.3%) falls outside Top 3
+    expect(persistedItems[0]).toHaveTextContent('玉山 Unicard');
+    expect(persistedItems[0]).toHaveTextContent('2.0%');
+    expect(persistedItems[1]).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(persistedItems[1]).toHaveTextContent('2.0%');
+    expect(
+      persistedItems.find((el) => el.textContent?.includes('台新 @GoGo 卡')),
+    ).toBeUndefined();
+  });
+
+  it('ranks foreign spend by gross rate and displays 1.5% FTF or fee-free badges only on foreign scenarios (ADR-0003)', async () => {
+    const user = userEvent.setup();
+    const foreignCatalog: CardCatalog = {
+      version: 1,
+      updatedAt: '2026-01-01',
+      currencies: [
+        { id: 'cashback', name: '刷卡金', defaultTwdValue: 1, unitLabel: '元' },
+      ],
+      scenarios: [
+        {
+          id: 'domestic_general',
+          label: '國內一般消費',
+          category: 'general',
+          region: 'domestic',
+          channel: 'in_person',
+        },
+        {
+          id: 'foreign_jp',
+          label: '日本實體消費',
+          category: 'general',
+          region: 'foreign',
+          channel: 'in_person',
+        },
+      ],
+      cards: [
+        {
+          id: 'jp-physical',
+          name: '旅日實體卡',
+          issuer: '台北富邦',
+          version: 1,
+          verifiedAt: '2026-01-01',
+          supportedPaymentMethods: ['physical_card'],
+          rules: [
+            {
+              id: 'jp-phys-dom',
+              label: '國內 1%',
+              layer: 'base',
+              ratePercent: 1,
+              currencyId: 'cashback',
+              regions: ['domestic'],
+            },
+            {
+              id: 'jp-phys-for',
+              label: '海外 3.5%',
+              layer: 'base',
+              ratePercent: 3.5,
+              currencyId: 'cashback',
+              regions: ['foreign'],
+            },
+          ],
+        },
+        {
+          id: 'jp-paypay-qr',
+          name: '日本掃碼免手續費卡',
+          issuer: '玉山銀行',
+          version: 1,
+          verifiedAt: '2026-01-01',
+          supportedPaymentMethods: ['jkopay'],
+          rules: [
+            {
+              id: 'jp-qr-for',
+              label: '街口日本 3.0%',
+              layer: 'base',
+              ratePercent: 3.0,
+              currencyId: 'cashback',
+              regions: ['foreign'],
+            },
+          ],
+        },
+      ],
+    };
+
+    render(
+      <App
+        storage={createMemoryStorage()}
+        clock={createFixedClock('2026-06-15T12:00:00Z')}
+        catalog={foreignCatalog}
+      />,
+    );
+
+    // Domestic scenario shows no foreign fee badges
+    const domesticItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(domesticItems[0]).not.toHaveTextContent('國外交易手續費');
+    expect(domesticItems[0]).not.toHaveTextContent('免手續費');
+
+    // Foreign scenario ranks gross 3.5% ahead of fee-free 3.0% and annotates both badges
+    await user.click(screen.getByRole('button', { name: '日本實體消費' }));
+    const foreignItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(foreignItems).toHaveLength(2);
+    expect(foreignItems[0]).toHaveTextContent('旅日實體卡');
+    expect(foreignItems[0]).toHaveTextContent('3.5%');
+    expect(foreignItems[0]).toHaveTextContent('另收 1.5% 國外交易手續費');
+    expect(foreignItems[1]).toHaveTextContent('日本掃碼免手續費卡');
+    expect(foreignItems[1]).toHaveTextContent('3.0%');
+    expect(foreignItems[1]).toHaveTextContent('免手續費');
+  });
+
+  it('keeps expired rules ranked and displays an expiration warning badge after validUntil via injected Clock', () => {
+    const validityCatalog: CardCatalog = {
+      version: 1,
+      updatedAt: '2026-01-01',
+      currencies: [
+        { id: 'cashback', name: '刷卡金', defaultTwdValue: 1, unitLabel: '元' },
+      ],
+      scenarios: [
+        {
+          id: 'domestic_dining',
+          label: '國內餐飲',
+          category: 'dining',
+          region: 'domestic',
+          channel: 'in_person',
+        },
+      ],
+      cards: [
+        {
+          id: 'card-half-year',
+          name: '半年權益卡',
+          issuer: '銀行 A',
+          version: 1,
+          verifiedAt: '2026-01-01',
+          supportedPaymentMethods: ['physical_card'],
+          rules: [
+            {
+              id: 'hy-dining',
+              label: '上半年餐飲 4%',
+              layer: 'base',
+              ratePercent: 4,
+              currencyId: 'cashback',
+              categories: ['dining'],
+              validFrom: '2026-01-01',
+              validUntil: '2026-06-30',
+            },
+          ],
+        },
+        {
+          id: 'card-full-year',
+          name: '全年權益卡',
+          issuer: '銀行 B',
+          version: 1,
+          verifiedAt: '2026-01-01',
+          supportedPaymentMethods: ['physical_card'],
+          rules: [
+            {
+              id: 'fy-dining',
+              label: '全年餐飲 2%',
+              layer: 'base',
+              ratePercent: 2,
+              currencyId: 'cashback',
+              categories: ['dining'],
+              validFrom: '2026-01-01',
+              validUntil: '2026-12-31',
+            },
+          ],
+        },
+      ],
+    };
+
+    // On validUntil day (2026-06-30): no expiration warning
+    const { unmount } = render(
+      <App
+        storage={createMemoryStorage()}
+        clock={createFixedClock('2026-06-30T12:00:00Z')}
+        catalog={validityCatalog}
+      />,
+    );
+    const validDayItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(validDayItems[0]).toHaveTextContent('半年權益卡');
+    expect(validDayItems[0]).toHaveTextContent('4.0%');
+    expect(validDayItems[0]).not.toHaveTextContent('權益已過期／待確認');
+    expect(validDayItems[1]).not.toHaveTextContent('權益已過期／待確認');
+
+    // Day after validUntil (2026-07-01): expired rule remains #1 at 4.0% with warning badge
+    unmount();
+    render(
+      <App
+        storage={createMemoryStorage()}
+        clock={createFixedClock('2026-07-01T00:00:00Z')}
+        catalog={validityCatalog}
+      />,
+    );
+    const expiredDayItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(expiredDayItems[0]).toHaveTextContent('半年權益卡');
+    expect(expiredDayItems[0]).toHaveTextContent('4.0%');
+    expect(expiredDayItems[0]).toHaveTextContent('權益已過期／待確認');
+    expect(expiredDayItems[1]).toHaveTextContent('全年權益卡');
+    expect(expiredDayItems[1]).not.toHaveTextContent('權益已過期／待確認');
+  });
 });

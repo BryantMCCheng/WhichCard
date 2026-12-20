@@ -64,6 +64,26 @@ export type RewardLayer = 'base' | 'bonus';
 
 export type BonusMode = 'additive' | 'replace';
 
+export interface SwitchablePlan {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+export interface CardQualification {
+  id: string;
+  label: string;
+  description?: string;
+  group?: string;
+  groupLabel?: string;
+  defaultSelected?: boolean;
+}
+
+export interface ForeignTransactionFeeInfo {
+  waived: boolean;
+  ratePercent: number;
+}
+
 export interface RewardRule {
   id: string;
   label: string;
@@ -75,6 +95,11 @@ export interface RewardRule {
   regions?: SpendRegion[];
   channels?: SpendChannel[];
   paymentMethods?: PaymentMethod[];
+  planId?: string;
+  requiredQualificationIds?: string[];
+  foreignTransactionFeePercent?: number;
+  validFrom?: string;
+  validUntil?: string;
 }
 
 export interface CardDefinition {
@@ -84,6 +109,10 @@ export interface CardDefinition {
   version: number;
   verifiedAt: string;
   supportedPaymentMethods: PaymentMethod[];
+  switchablePlans?: SwitchablePlan[];
+  qualifications?: CardQualification[];
+  foreignTransactionFeePercent?: number;
+  foreignFeeWaivedPaymentMethods?: PaymentMethod[];
   rules: RewardRule[];
 }
 
@@ -97,6 +126,7 @@ export interface CardCatalog {
 
 export interface Wallet {
   cardIds: string[];
+  cardQualifications?: Record<string, string[]>;
 }
 
 export interface StorageAdapter {
@@ -127,6 +157,11 @@ export interface PaymentCombo {
   currencyId: RewardCurrencyId;
   currencyName: string;
   matchedRuleIds: string[];
+  switchablePlanId?: string;
+  switchablePlanName?: string;
+  foreignTransactionFee?: ForeignTransactionFeeInfo;
+  hasExpiredRules?: boolean;
+  expiredRuleIds?: string[];
 }
 
 export interface EvaluateRewardsResult {

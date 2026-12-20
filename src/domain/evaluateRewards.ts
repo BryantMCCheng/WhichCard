@@ -1,14 +1,47 @@
+import { resolveCardQualifications } from './qualifications';
 import type {
   CardDefinition,
   EvaluateRewardsInput,
   EvaluateRewardsResult,
+  ForeignTransactionFeeInfo,
   PaymentCombo,
   PaymentMethod,
   RewardCurrency,
   RewardRule,
   SpendChannel,
   SpendingScenario,
+  SwitchablePlan,
 } from './types';
+
+const DEFAULT_FOREIGN_TRANSACTION_FEE_PERCENT = 1.5;
+
+const DEFAULT_FOREIGN_FEE_WAIVED_PAYMENT_METHODS: readonly PaymentMethod[] = [
+  'jkopay',
+  'pxpay',
+];
+
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function toUtcDateString(date: Date): string {
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+  return date.toISOString().slice(0, 10);
+}
+
+function isRuleExpired(rule: RewardRule, currentIsoDate: string): boolean {
+  if (!rule.validUntil || !currentIsoDate) {
+    return false;
+  }
+  if (ISO_DATE_PATTERN.test(rule.validUntil)) {
+    return currentIsoDate > rule.validUntil;
+  }
+  const parsed = new Date(rule.validUntil);
+  if (Number.isNaN(parsed.getTime())) {
+    return false;
+  }
+  return currentIsoDate > parsed.toISOString().slice(0, 10);
+}
 
 const PAYMENT_METHOD_CHANNELS: Record<PaymentMethod, readonly SpendChannel[]> = {
   physical_card: ['in_person'],
@@ -35,7 +68,19 @@ function matchesRule(
   rule: RewardRule,
   scenario: SpendingScenario,
   paymentMethod: PaymentMethod,
+  activePlanId: string | undefined,
+  activeQualifications: ReadonlySet<string>,
 ): boolean {
+  if (rule.planId && rule.planId !== activePlanId) {
+    return false;
+  }
+  if (
+    rule.requiredQualificationIds &&
+    rule.requiredQualificationIds.length > 0 &&
+    !rule.requiredQualificationIds.every((id) => activeQualifications.has(id))
+  ) {
+    return false;
+  }
   if (rule.categories && !rule.categories.includes(scenario.category)) {
     return false;
   }
@@ -62,15 +107,95 @@ function getCurrencyTwdValue(
   return currencyMap.get(currencyId)?.defaultTwdValue ?? 1;
 }
 
-function evaluateCardPaymentMethod(
+function getCardSwitchablePlans(card: CardDefinition): SwitchablePlan[] {
+  const planMap = new Map<string, SwitchablePlan>();
+  for (const plan of card.switchablePlans ?? []) {
+    planMap.set(plan.id, plan);
+  }
+  for (const rule of card.rules) {
+    if (rule.planId && !planMap.has(rule.planId)) {
+      planMap.set(rule.planId, { id: rule.planId, name: rule.planId });
+    }
+  }
+  return Array.from(planMap.values());
+}
+
+function resolveForeignTransactionFee(
+  card: CardDefinition,
+  paymentMethod: PaymentMethod,
+  scenario: SpendingScenario,
+  primaryRule: RewardRule,
+  matchedRules: readonly RewardRule[],
+): ForeignTransactionFeeInfo | undefined {
+  if (scenario.region !== 'foreign') {
+    return undefined;
+  }
+
+  let ratePercent: number;
+  if (primaryRule.foreignTransactionFeePercent !== undefined) {
+    ratePercent = primaryRule.foreignTransactionFeePercent;
+  } else {
+    const ruleOverride = matchedRules.find(
+      (r) => r.foreignTransactionFeePercent !== undefined,
+    );
+    if (ruleOverride?.foreignTransactionFeePercent !== undefined) {
+      ratePercent = ruleOverride.foreignTransactionFeePercent;
+    } else {
+      const waivedMethods =
+        card.foreignFeeWaivedPaymentMethods ??
+        DEFAULT_FOREIGN_FEE_WAIVED_PAYMENT_METHODS;
+      if (waivedMethods.includes(paymentMethod)) {
+        ratePercent = 0;
+      } else {
+        ratePercent =
+          card.foreignTransactionFeePercent ??
+          DEFAULT_FOREIGN_TRANSACTION_FEE_PERCENT;
+      }
+    }
+  }
+
+  const normalizedRate = Math.max(0, roundRate(ratePercent));
+  return {
+    waived: normalizedRate === 0,
+    ratePercent: normalizedRate,
+  };
+}
+
+function compareCombos(a: PaymentCombo, b: PaymentCombo): number {
+  if (b.effectiveReturnRate !== a.effectiveReturnRate) {
+    return b.effectiveReturnRate - a.effectiveReturnRate;
+  }
+  const aRequiresPlan = a.switchablePlanId ? 1 : 0;
+  const bRequiresPlan = b.switchablePlanId ? 1 : 0;
+  if (aRequiresPlan !== bRequiresPlan) {
+    return aRequiresPlan - bRequiresPlan;
+  }
+  const aForeignFee = a.foreignTransactionFee?.ratePercent ?? 0;
+  const bForeignFee = b.foreignTransactionFee?.ratePercent ?? 0;
+  if (aForeignFee !== bForeignFee) {
+    return aForeignFee - bForeignFee;
+  }
+  return 0;
+}
+
+function evaluateCardPaymentMethodForPlan(
   card: CardDefinition,
   paymentMethod: PaymentMethod,
   scenario: SpendingScenario,
   currencyMap: Map<string, RewardCurrency>,
+  activePlan: SwitchablePlan | undefined,
+  activeQualifications: ReadonlySet<string>,
+  currentIsoDate: string,
   valuations?: Record<string, number>,
 ): PaymentCombo | null {
   const matched = card.rules.filter((rule) =>
-    matchesRule(rule, scenario, paymentMethod),
+    matchesRule(
+      rule,
+      scenario,
+      paymentMethod,
+      activePlan?.id,
+      activeQualifications,
+    ),
   );
   if (matched.length === 0) {
     return null;
@@ -87,7 +212,10 @@ function evaluateCardPaymentMethod(
     const bestEff =
       best.ratePercent *
       getCurrencyTwdValue(best.currencyId, currencyMap, valuations);
-    return candidateEff > bestEff ? candidate : best;
+    if (candidateEff !== bestEff) {
+      return candidateEff > bestEff ? candidate : best;
+    }
+    return best.planId && !candidate.planId ? candidate : best;
   }, null);
 
   const bestBaseEffective = bestBase
@@ -97,7 +225,7 @@ function evaluateCardPaymentMethod(
 
   let bestEffectiveRate = bestBaseEffective;
   let primaryRule: RewardRule | null = bestBase;
-  let matchedRuleIds: string[] = bestBase ? [bestBase.id] : [];
+  let matchedRules: RewardRule[] = bestBase ? [bestBase] : [];
 
   for (const bonus of bonusRules) {
     const bonusEffective =
@@ -109,14 +237,14 @@ function evaluateCardPaymentMethod(
       if (bonusEffective > bestEffectiveRate) {
         bestEffectiveRate = bonusEffective;
         primaryRule = bonus;
-        matchedRuleIds = [bonus.id];
+        matchedRules = [bonus];
       }
     } else {
       const combined = bestBaseEffective + bonusEffective;
       if (combined > bestEffectiveRate) {
         bestEffectiveRate = combined;
         primaryRule = bonus;
-        matchedRuleIds = bestBase ? [bestBase.id, bonus.id] : [bonus.id];
+        matchedRules = bestBase ? [bestBase, bonus] : [bonus];
       }
     }
   }
@@ -125,8 +253,24 @@ function evaluateCardPaymentMethod(
     return null;
   }
 
+  const usesActivePlan =
+    activePlan !== undefined &&
+    matchedRules.some((rule) => rule.planId === activePlan.id);
+
+  const foreignTransactionFee = resolveForeignTransactionFee(
+    card,
+    paymentMethod,
+    scenario,
+    primaryRule,
+    matchedRules,
+  );
+
+  const expiredRuleIds = matchedRules
+    .filter((rule) => isRuleExpired(rule, currentIsoDate))
+    .map((rule) => rule.id);
+
   const currency = currencyMap.get(primaryRule.currencyId);
-  return {
+  const combo: PaymentCombo = {
     cardId: card.id,
     cardName: card.name,
     issuer: card.issuer,
@@ -134,15 +278,64 @@ function evaluateCardPaymentMethod(
     effectiveReturnRate: roundRate(bestEffectiveRate),
     currencyId: primaryRule.currencyId,
     currencyName: currency?.name ?? primaryRule.currencyId,
-    matchedRuleIds,
+    matchedRuleIds: matchedRules.map((rule) => rule.id),
+    hasExpiredRules: expiredRuleIds.length > 0,
+    expiredRuleIds,
   };
+
+  if (usesActivePlan && activePlan) {
+    combo.switchablePlanId = activePlan.id;
+    combo.switchablePlanName = activePlan.name;
+  }
+
+  if (foreignTransactionFee) {
+    combo.foreignTransactionFee = foreignTransactionFee;
+  }
+
+  return combo;
+}
+
+function evaluateCardPaymentMethod(
+  card: CardDefinition,
+  paymentMethod: PaymentMethod,
+  scenario: SpendingScenario,
+  currencyMap: Map<string, RewardCurrency>,
+  activeQualifications: ReadonlySet<string>,
+  currentIsoDate: string,
+  valuations?: Record<string, number>,
+): PaymentCombo | null {
+  const plans = getCardSwitchablePlans(card);
+  const candidates: Array<SwitchablePlan | undefined> = [undefined, ...plans];
+
+  let bestCombo: PaymentCombo | null = null;
+  for (const plan of candidates) {
+    const candidate = evaluateCardPaymentMethodForPlan(
+      card,
+      paymentMethod,
+      scenario,
+      currencyMap,
+      plan,
+      activeQualifications,
+      currentIsoDate,
+      valuations,
+    );
+    if (!candidate) {
+      continue;
+    }
+    if (!bestCombo || compareCombos(candidate, bestCombo) < 0) {
+      bestCombo = candidate;
+    }
+  }
+
+  return bestCombo;
 }
 
 export function evaluateRewards(
   input: EvaluateRewardsInput,
 ): EvaluateRewardsResult {
-  const { scenario, catalog, wallet, valuations, topN = 3 } = input;
+  const { scenario, catalog, wallet, valuations, clock, topN = 3 } = input;
   const walletIdSet = new Set(wallet.cardIds);
+  const currentIsoDate = toUtcDateString(clock ? clock.now() : new Date());
   const currencyMap = new Map<string, RewardCurrency>(
     catalog.currencies.map((currency) => [currency.id, currency]),
   );
@@ -154,6 +347,10 @@ export function evaluateRewards(
       continue;
     }
 
+    const activeQualifications = new Set(
+      resolveCardQualifications(card, wallet.cardQualifications),
+    );
+
     let bestForCard: PaymentCombo | null = null;
     for (const paymentMethod of card.supportedPaymentMethods) {
       if (!isPaymentMethodCompatible(paymentMethod, scenario.channel)) {
@@ -164,15 +361,14 @@ export function evaluateRewards(
         paymentMethod,
         scenario,
         currencyMap,
+        activeQualifications,
+        currentIsoDate,
         valuations,
       );
       if (!candidate) {
         continue;
       }
-      if (
-        !bestForCard ||
-        candidate.effectiveReturnRate > bestForCard.effectiveReturnRate
-      ) {
+      if (!bestForCard || compareCombos(candidate, bestForCard) < 0) {
         bestForCard = candidate;
       }
     }
@@ -183,8 +379,9 @@ export function evaluateRewards(
   }
 
   const sorted = bestComboPerCard.sort((a, b) => {
-    if (b.effectiveReturnRate !== a.effectiveReturnRate) {
-      return b.effectiveReturnRate - a.effectiveReturnRate;
+    const cmp = compareCombos(a, b);
+    if (cmp !== 0) {
+      return cmp;
     }
     return a.cardId.localeCompare(b.cardId);
   });

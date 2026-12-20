@@ -1,3 +1,4 @@
+import { AlertTriangle, ArrowLeftRight, Globe } from 'lucide-react';
 import {
   PAYMENT_METHOD_LABELS,
   type PaymentCombo,
@@ -122,6 +123,30 @@ export function LookupView({
                         <span className="inline-flex items-center rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300">
                           {combo.currencyName}
                         </span>
+                        {combo.switchablePlanName && (
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-800 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-200">
+                            <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            需切換至『{combo.switchablePlanName}』方案
+                          </span>
+                        )}
+                        {combo.foreignTransactionFee &&
+                          (combo.foreignTransactionFee.waived ? (
+                            <span className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800 dark:border-teal-700 dark:bg-teal-950/60 dark:text-teal-200">
+                              <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              國外交易免手續費
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200">
+                              <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              另收 {combo.foreignTransactionFee.ratePercent}% 國外交易手續費
+                            </span>
+                          ))}
+                        {combo.hasExpiredRules && (
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-800 dark:border-rose-700 dark:bg-rose-950/60 dark:text-rose-200">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            權益已過期／待確認
+                          </span>
+                        )}
                       </div>
                     </div>
 

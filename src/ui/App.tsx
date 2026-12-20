@@ -1,8 +1,12 @@
 import { Moon, Search, Settings, Sun, Wallet as WalletIcon } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { SAMPLE_WALLET, SEED_CARD_CATALOG } from '../data';
 import {
   evaluateRewards,
+  loadCardQualifications,
+  resolveCardQualifications,
+  saveCardQualifications,
+  toggleCardQualification,
   type CardCatalog,
   type Clock,
   type StorageAdapter,
@@ -54,6 +58,31 @@ export function App({
     toggleLightDark,
   } = useTheme(storage);
 
+  const [cardQualifications, setCardQualifications] = useState<
+    Record<string, string[]>
+  >(() => loadCardQualifications(storage));
+
+  const handleToggleQualification = useCallback(
+    (cardId: string, qualificationId: string) => {
+      const card = catalog.cards.find((c) => c.id === cardId);
+      if (!card) {
+        return;
+      }
+      setCardQualifications((prev) => {
+        const currentSelected = resolveCardQualifications(card, prev);
+        const nextForCard = toggleCardQualification(
+          card,
+          currentSelected,
+          qualificationId,
+        );
+        const next = { ...prev, [cardId]: nextForCard };
+        saveCardQualifications(storage, next);
+        return next;
+      });
+    },
+    [catalog.cards, storage],
+  );
+
   const wallet: Wallet = useMemo(() => {
     const availableCardIds = new Set(catalog.cards.map((card) => card.id));
     const sampleIdsInCatalog = SAMPLE_WALLET.cardIds.filter((id) =>
@@ -64,8 +93,9 @@ export function App({
         sampleIdsInCatalog.length > 0
           ? sampleIdsInCatalog
           : catalog.cards.map((card) => card.id),
+      cardQualifications,
     };
-  }, [catalog]);
+  }, [catalog, cardQualifications]);
 
   const walletCards = useMemo(() => {
     const walletSet = new Set(wallet.cardIds);
@@ -168,7 +198,13 @@ export function App({
             walletCardCount={wallet.cardIds.length}
           />
         )}
-        {activeView === 'wallet' && <WalletView cards={walletCards} />}
+        {activeView === 'wallet' && (
+          <WalletView
+            cards={walletCards}
+            cardQualifications={cardQualifications}
+            onToggleQualification={handleToggleQualification}
+          />
+        )}
         {activeView === 'settings' && (
           <SettingsView
             themePreference={themePreference}

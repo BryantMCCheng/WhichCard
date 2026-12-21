@@ -5,17 +5,23 @@ import {
   createMemoryStorage,
   evaluateRewards,
   getQuickShortcuts,
+  listCurrencyValuations,
   loadCardQualifications,
+  loadCurrencyValuations,
   loadWalletState,
   resolveCardQualifications,
+  resolveCurrencyValuations,
   resolveSampleWallet,
   saveCardQualifications,
+  saveCurrencyValuations,
   saveWalletState,
   searchCardCatalog,
   searchScenarios,
+  setCurrencyValuation,
   summarizeCardRuleValidity,
   toggleCardInWallet,
   toggleCardQualification,
+  VALUATIONS_STORAGE_KEY,
   WALLET_STORAGE_KEY,
   type CardCatalog,
   type CardDefinition,
@@ -2399,6 +2405,450 @@ describe('Core Domain Seam: Layered reward engine, cap overflow, min spend, and 
       'u-rank6-switch-miles-no-fee',
       'a-rank7-switch-miles-with-fee',
     ]);
+  });
+
+  it('evaluates per-spend-unit (每 N 元 1 哩／點) rules with valuation conversion, spend ceiling, cap truncation, base overflow, and mixed pricing layers', () => {
+    const milesCatalog: CardCatalog = {
+      version: 1,
+      updatedAt: '2026-01-01',
+      currencies: [
+        { id: 'cashback', name: '刷卡金', defaultTwdValue: 1, unitLabel: '元' },
+        { id: 'tree_points', name: '小樹點', defaultTwdValue: 1, unitLabel: '點' },
+        { id: 'miles', name: '航空哩程', defaultTwdValue: 0.4, unitLabel: '哩' },
+      ],
+      scenarios: [domesticDiningScenario],
+      cards: [
+        {
+          id: 'miles-18-unlimited',
+          name: '旅人哩程卡',
+          issuer: '匯豐銀行',
+          version: 1,
+          verifiedAt: '2026-01-01',
+          supportedPaymentMethods: ['physical_card'],
+          rules: [
+            {
+              id: 'm18-base',
+              label: '國內一般每 18 元 1 哩',
+              layer: 'base',
+              pricingMode: 'per_spend_unit',
+              spendPerUnitTwd: 18,
+              currencyId: 'miles',
+            },
+          ],
+        },
+        {
+          id: 'miles-capped-replace',
+          name: '飛航加碼哩程卡',
+          issuer: '星展銀行',
+          version: 1,
+          verifiedAt: '2026-01-01',
+          supportedPaymentMethods: ['physical_card'],
+          rules: [
+            {
+              id: 'mcr-base',
+              label: '一般每 18 元 1 哩',
+              layer: 'base',
+              pricingMode: 'per_spend_unit',
+              spendPerUnitTwd: 18,
+              currencyId: 'miles',
+            },
+            {
+              id: 'mcr-bonus',
+              label: '指定餐飲每 10 元 1 哩',
+              layer: 'bonus',
+              bonusMode: 'replace',
+              pricingMode: 'per_spend_unit',
+              spendPerUnitTwd: 10,
+              currencyId: 'miles',
+              rewardCap: { amount: 500, period: 'monthly' },
+            },
+          ],
+        },
+        {
+          id: 'mixed-pricing-card',
+          name: '混合計價卡',
+          issuer: '測試銀行',
+          version: 1,
+          verifiedAt: '2026-01-01',
+          supportedPaymentMethods: ['physical_card'],
+          rules: [
+            {
+              id: 'mix-base',
+              label: '一般基本 1%',
+              layer: 'base',
+              ratePercent: 1,
+              currencyId: 'cashback',
+            },
+            {
+              id: 'mix-miles',
+              label: '餐飲加碼每 20 元 1 哩',
+              layer: 'bonus',
+              bonusMode: 'additive',
+              spendPerUnitTwd: 20,
+              currencyId: 'miles',
+              rewardCap: { amount: 500, period: 'monthly' },
+            },
+          ],
+        },
+        {
+          id: 'cash-250-card',
+          name: '現金 2.5% 卡',
+          issuer: '銀行 C',
+          version: 1,
+          verifiedAt: '2026-01-01',
+          supportedPaymentMethods: ['physical_card'],
+          rules: [
+            {
+              id: 'c25-base',
+              label: '一般 2.5%',
+              layer: 'base',
+              ratePercent: 2.5,
+              currencyId: 'cashback',
+            },
+          ],
+        },
+        {
+          id: 'points-per-spend-card',
+          name: '每 25 元 1 點滿額卡',
+          issuer: '銀行 P',
+          version: 1,
+          verifiedAt: '2026-01-01',
+          supportedPaymentMethods: ['physical_card'],
+          rules: [
+            {
+              id: 'pps-bonus',
+              label: '滿 2,000 每 25 元 1 點',
+              layer: 'bonus',
+              bonusMode: 'replace',
+              pricingMode: 'per_spend_unit',
+              spendPerUnitTwd: 25,
+              currencyId: 'tree_points',
+              rewardCap: { amount: 400, period: 'monthly' },
+              minSpendTwd: 2000,
+            },
+          ],
+        },
+      ],
+    };
+
+    // 1) Headline rates at default valuations (miles = NT$0.4, tree_points = NT$1):
+    // miles-18-unlimited: (100 * 0.4) / 18 = 2.2222%, unlimited
+    // miles-capped-replace: (100 * 0.4) / 10 = 4%, spendCeilingTwd = 500 * 10 = 5,000
+    // mixed-pricing-card: 1% + (100 * 0.4) / 20 = 3%, spendCeilingTwd = 500 * 20 = 10,000
+    // cash-250-card: 2.5%
+    const defaultHeadline = evaluateRewards({
+      scenario: domesticDiningScenario,
+      catalog: milesCatalog,
+      wallet: {
+        cardIds: [
+          'miles-18-unlimited',
+          'miles-capped-replace',
+          'mixed-pricing-card',
+          'cash-250-card',
+        ],
+      },
+      topN: 4,
+    });
+
+    expect(defaultHeadline.topCombos.map((c) => c.cardId)).toEqual([
+      'miles-capped-replace',
+      'mixed-pricing-card',
+      'cash-250-card',
+      'miles-18-unlimited',
+    ]);
+
+    expect(defaultHeadline.topCombos[0]).toMatchObject({
+      cardId: 'miles-capped-replace',
+      effectiveReturnRate: 4,
+      spendCeilingTwd: 5000,
+      currencyId: 'miles',
+      currencyName: '航空哩程',
+      currencyUnitLabel: '哩',
+    });
+    expect(defaultHeadline.topCombos[0]!.ruleBreakdowns[0]).toMatchObject({
+      ruleId: 'mcr-bonus',
+      pricingMode: 'per_spend_unit',
+      spendPerUnitTwd: 10,
+      effectiveRatePercent: 4,
+      spendCeilingTwd: 5000,
+      currencyUnitLabel: '哩',
+    });
+
+    expect(defaultHeadline.topCombos[3]).toMatchObject({
+      cardId: 'miles-18-unlimited',
+      effectiveReturnRate: 2.2222,
+      spendCeilingTwd: null,
+      currencyUnitLabel: '哩',
+    });
+    expect(defaultHeadline.topCombos[3]!.ruleBreakdowns[0]).toMatchObject({
+      pricingMode: 'per_spend_unit',
+      spendPerUnitTwd: 18,
+      effectiveRatePercent: 2.2222,
+      spendCeilingTwd: null,
+    });
+
+    // 2) Raising miles valuation to NT$0.6:
+    // miles-18-unlimited becomes (100 * 0.6) / 18 = 3.3333%, overtaking cash-250-card (2.5%)!
+    const raisedValuation = evaluateRewards({
+      scenario: domesticDiningScenario,
+      catalog: milesCatalog,
+      wallet: { cardIds: ['miles-18-unlimited', 'cash-250-card'] },
+      valuations: { miles: 0.6 },
+    });
+    expect(raisedValuation.topCombos.map((c) => c.cardId)).toEqual([
+      'miles-18-unlimited',
+      'cash-250-card',
+    ]);
+    expect(raisedValuation.topCombos[0]!.effectiveReturnRate).toBe(3.3333);
+
+    // 3) Spend amount = 23,000 on miles-capped-replace (default miles = 0.4):
+    // First 5,000 @ 10元/哩 = 500 哩 (NT$200, capped) + overflow 18,000 @ 18元/哩 = 1,000 哩 (NT$400)
+    // Total = 1,500 哩, NT$600, effectiveReturnRate = roundRate(600 / 23000 * 100) = 2.6087%
+    const overflowResult = evaluateRewards({
+      scenario: domesticDiningScenario,
+      catalog: milesCatalog,
+      wallet: { cardIds: ['miles-capped-replace', 'miles-18-unlimited'] },
+      spendAmount: 23000,
+    });
+    expect(overflowResult.topCombos[0]).toMatchObject({
+      cardId: 'miles-capped-replace',
+      estimatedRewardUnits: 1500,
+      estimatedRewardTwd: 600,
+      effectiveReturnRate: 2.6087,
+      headlineReturnRate: 4,
+      estimatedRewardsByCurrency: [
+        {
+          currencyId: 'miles',
+          currencyName: '航空哩程',
+          currencyUnitLabel: '哩',
+          units: 1500,
+          twd: 600,
+        },
+      ],
+    });
+    expect(overflowResult.topCombos[0]!.ruleBreakdowns).toEqual([
+      expect.objectContaining({
+        ruleId: 'mcr-bonus',
+        pricingMode: 'per_spend_unit',
+        spendPerUnitTwd: 10,
+        appliedSpendTwd: 5000,
+        estimatedRewardUnits: 500,
+        estimatedRewardTwd: 200,
+        isCapped: true,
+      }),
+      expect.objectContaining({
+        ruleId: 'mcr-base',
+        pricingMode: 'per_spend_unit',
+        spendPerUnitTwd: 18,
+        appliedSpendTwd: 18000,
+        estimatedRewardUnits: 1000,
+        estimatedRewardTwd: 400,
+        isCapped: false,
+        isOverflowFromReplace: true,
+      }),
+    ]);
+
+    // 4) Mixed pricing layers (percentage cashback + per-spend-unit miles) at spendAmount = 20,000:
+    // base 1% cashback = 200 元 (NT$200) + bonus 20元/哩 capped at 500 哩 (NT$200) -> NT$400 (2%)
+    const mixedSpend = evaluateRewards({
+      scenario: domesticDiningScenario,
+      catalog: milesCatalog,
+      wallet: { cardIds: ['mixed-pricing-card'] },
+      spendAmount: 20000,
+    });
+    expect(mixedSpend.topCombos[0]).toMatchObject({
+      cardId: 'mixed-pricing-card',
+      estimatedRewardTwd: 400,
+      effectiveReturnRate: 2,
+      headlineReturnRate: 3,
+      estimatedRewardsByCurrency: [
+        {
+          currencyId: 'cashback',
+          currencyName: '刷卡金',
+          currencyUnitLabel: '元',
+          units: 200,
+          twd: 200,
+        },
+        {
+          currencyId: 'miles',
+          currencyName: '航空哩程',
+          currencyUnitLabel: '哩',
+          units: 500,
+          twd: 200,
+        },
+      ],
+    });
+    expect(mixedSpend.topCombos[0]!.estimatedRewardUnits).toBeUndefined();
+
+    // 5) Points per-spend-unit rule with valuation override & minSpendTwd threshold:
+    // Lowering tree_points to 0.5 halves rate from 4% -> 2%, while spendCeilingTwd stays 10,000
+    const loweredPoints = evaluateRewards({
+      scenario: domesticDiningScenario,
+      catalog: milesCatalog,
+      wallet: { cardIds: ['points-per-spend-card'] },
+      valuations: { tree_points: 0.5 },
+    });
+    expect(loweredPoints.topCombos[0]).toMatchObject({
+      effectiveReturnRate: 2,
+      spendCeilingTwd: 10000,
+    });
+
+    const unmetPoints = evaluateRewards({
+      scenario: domesticDiningScenario,
+      catalog: milesCatalog,
+      wallet: { cardIds: ['points-per-spend-card'] },
+      spendAmount: 1000,
+    });
+    expect(unmetPoints.topCombos[0]).toMatchObject({
+      effectiveReturnRate: 0,
+      estimatedRewardTwd: 0,
+      unmetMinSpendRules: [
+        expect.objectContaining({
+          ruleId: 'pps-bonus',
+          spendPerUnitTwd: 25,
+          effectiveRatePercent: 4,
+          minSpendTwd: 2000,
+          shortfallTwd: 1000,
+        }),
+      ],
+    });
+  });
+});
+
+describe('Core Domain Seam: Currency valuation persistence and resolution', () => {
+  it('loads empty overrides on missing/corrupted storage, sanitizes invalid numbers, round-trips saved overrides, and supports resetting to defaults', () => {
+    const emptyStorage = createMemoryStorage();
+    expect(loadCurrencyValuations(emptyStorage)).toEqual({});
+
+    const malformedStorage = createMemoryStorage({
+      [VALUATIONS_STORAGE_KEY]: '{not valid json',
+    });
+    expect(loadCurrencyValuations(malformedStorage)).toEqual({});
+
+    const wrongVersionStorage = createMemoryStorage({
+      [VALUATIONS_STORAGE_KEY]: JSON.stringify({
+        version: 99,
+        valuations: { miles: 0.7 },
+      }),
+    });
+    expect(loadCurrencyValuations(wrongVersionStorage)).toEqual({});
+
+    const partialCorruptStorage = createMemoryStorage({
+      [VALUATIONS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        valuations: {
+          miles: 0.65,
+          tree_points: 0,
+          negative_bad: -0.5,
+          nan_bad: 'abc',
+          inf_bad: null,
+        },
+      }),
+    });
+    expect(loadCurrencyValuations(partialCorruptStorage)).toEqual({
+      miles: 0.65,
+      tree_points: 0,
+    });
+
+    // Updating and persisting overrides
+    let overrides = loadCurrencyValuations(emptyStorage);
+    overrides = setCurrencyValuation(overrides, 'miles', 0.6, 0.4);
+    overrides = setCurrencyValuation(overrides, 'tree_points', 0.85, 1);
+    // Invalid negative value is ignored without mutating existing overrides
+    overrides = setCurrencyValuation(overrides, 'cashback', -2, 1);
+    expect(overrides).toEqual({ miles: 0.6, tree_points: 0.85 });
+
+    saveCurrencyValuations(emptyStorage, overrides);
+    expect(loadCurrencyValuations(emptyStorage)).toEqual({
+      miles: 0.6,
+      tree_points: 0.85,
+    });
+
+    // Setting back to default removes override cleanly
+    overrides = setCurrencyValuation(overrides, 'miles', 0.4, 0.4);
+    expect(overrides).toEqual({ tree_points: 0.85 });
+
+    // Resetting saves empty overrides
+    saveCurrencyValuations(emptyStorage, {});
+    expect(loadCurrencyValuations(emptyStorage)).toEqual({});
+  });
+
+  it('lists all catalog currencies (including currencies referenced only on card rules) with default values and custom flags', () => {
+    const customCatalog: CardCatalog = {
+      ...SEED_CARD_CATALOG,
+      cards: [
+        ...SEED_CARD_CATALOG.cards,
+        {
+          id: 'extra-currency-card',
+          name: '限定點數卡',
+          issuer: '測試銀行',
+          version: 1,
+          verifiedAt: '2026-01-01',
+          supportedPaymentMethods: ['physical_card'],
+          rules: [
+            {
+              id: 'ec-1',
+              label: '限定點數回饋',
+              layer: 'base',
+              ratePercent: 5,
+              currencyId: 'promo_points',
+            },
+          ],
+        },
+      ],
+    };
+
+    const defaultEntries = listCurrencyValuations(customCatalog, {});
+    expect(defaultEntries.map((e) => e.currency.id)).toEqual([
+      'cashback',
+      'line_points',
+      'tree_points',
+      'taishin_points',
+      'miles',
+      'promo_points',
+    ]);
+    expect(defaultEntries.find((e) => e.currency.id === 'miles')).toMatchObject({
+      twdValue: 0.4,
+      defaultTwdValue: 0.4,
+      isCustom: false,
+    });
+    expect(
+      defaultEntries.find((e) => e.currency.id === 'promo_points'),
+    ).toMatchObject({
+      twdValue: 1,
+      defaultTwdValue: 1,
+      isCustom: false,
+    });
+
+    const customized = listCurrencyValuations(customCatalog, {
+      miles: 0.7,
+      tree_points: 0.5,
+    });
+    expect(customized.find((e) => e.currency.id === 'miles')).toMatchObject({
+      twdValue: 0.7,
+      defaultTwdValue: 0.4,
+      isCustom: true,
+    });
+    expect(customized.find((e) => e.currency.id === 'tree_points')).toMatchObject({
+      twdValue: 0.5,
+      defaultTwdValue: 1,
+      isCustom: true,
+    });
+    expect(customized.find((e) => e.currency.id === 'cashback')).toMatchObject({
+      twdValue: 1,
+      isCustom: false,
+    });
+
+    expect(
+      resolveCurrencyValuations(customCatalog, { miles: 0.7, tree_points: 0.5 }),
+    ).toEqual({
+      cashback: 1,
+      line_points: 1,
+      tree_points: 0.5,
+      taishin_points: 1,
+      miles: 0.7,
+      promo_points: 1,
+    });
   });
 });
 

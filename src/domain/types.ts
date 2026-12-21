@@ -132,6 +132,8 @@ export interface ForeignTransactionFeeInfo {
   ratePercent: number;
 }
 
+export type RewardPricingMode = 'percentage' | 'per_spend_unit';
+
 export type CapPeriod =
   | 'per_transaction'
   | 'monthly'
@@ -155,7 +157,9 @@ export interface RewardRule {
   layer: RewardLayer;
   bonusMode?: BonusMode;
   exclusiveGroup?: string;
-  ratePercent: number;
+  pricingMode?: RewardPricingMode;
+  ratePercent?: number;
+  spendPerUnitTwd?: number;
   currencyId: RewardCurrencyId;
   rewardCap?: RewardCap;
   minSpendTwd?: number;
@@ -236,13 +240,30 @@ export interface EvaluateRewardsInput {
   paymentMethodFilter?: PaymentMethod | null;
 }
 
+export interface CurrencyRewardEstimate {
+  currencyId: RewardCurrencyId;
+  currencyName: string;
+  currencyUnitLabel: string;
+  units: number;
+  twd: number;
+}
+
+export interface CurrencyValuationEntry {
+  currency: RewardCurrency;
+  twdValue: number;
+  defaultTwdValue: number;
+  isCustom: boolean;
+}
+
 export interface RuleBreakdown {
   ruleId: string;
   label: string;
   layer: RewardLayer;
   bonusMode?: BonusMode;
   exclusiveGroup?: string;
+  pricingMode: RewardPricingMode;
   ratePercent: number;
+  spendPerUnitTwd?: number;
   effectiveRatePercent: number;
   currencyId: RewardCurrencyId;
   currencyName: string;
@@ -260,7 +281,9 @@ export interface RuleBreakdown {
 export interface UnmetMinSpendRule {
   ruleId: string;
   label: string;
+  pricingMode?: RewardPricingMode;
   ratePercent: number;
+  spendPerUnitTwd?: number;
   effectiveRatePercent: number;
   minSpendTwd: number;
   shortfallTwd: number;
@@ -271,8 +294,11 @@ export interface AlternativePaymentCombo {
   effectiveReturnRate: number;
   headlineReturnRate: number;
   estimatedRewardTwd?: number;
+  estimatedRewardUnits?: number;
+  estimatedRewardsByCurrency?: CurrencyRewardEstimate[];
   currencyId: RewardCurrencyId;
   currencyName: string;
+  currencyUnitLabel: string;
   spendCeilingTwd: number | null;
   matchedRuleIds: string[];
   ruleBreakdowns: RuleBreakdown[];
@@ -295,8 +321,11 @@ export interface PaymentCombo {
   effectiveReturnRate: number;
   headlineReturnRate: number;
   estimatedRewardTwd?: number;
+  estimatedRewardUnits?: number;
+  estimatedRewardsByCurrency?: CurrencyRewardEstimate[];
   currencyId: RewardCurrencyId;
   currencyName: string;
+  currencyUnitLabel: string;
   spendCeilingTwd: number | null;
   matchedRuleIds: string[];
   ruleBreakdowns: RuleBreakdown[];

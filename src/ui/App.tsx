@@ -5,13 +5,18 @@ import {
   evaluateRewards,
   getChannelPaymentMethods,
   getQuickShortcuts,
+  listCurrencyValuations,
   loadCardQualifications,
+  loadCurrencyValuations,
   loadWalletState,
   merchantToScenario,
   resolveCardQualifications,
+  resolveCurrencyValuations,
   resolveSampleWallet,
   saveCardQualifications,
+  saveCurrencyValuations,
   saveWalletState,
+  setCurrencyValuation,
   toggleCardInWallet,
   toggleCardQualification,
   type CardCatalog,
@@ -76,6 +81,44 @@ export function App({
   const [cardQualifications, setCardQualifications] = useState<
     Record<string, string[]>
   >(() => loadCardQualifications(storage));
+
+  const [currencyValuationOverrides, setCurrencyValuationOverrides] = useState<
+    Record<string, number>
+  >(() => loadCurrencyValuations(storage));
+
+  const valuationEntries = useMemo(
+    () => listCurrencyValuations(catalog, currencyValuationOverrides),
+    [catalog, currencyValuationOverrides],
+  );
+
+  const resolvedValuations = useMemo(
+    () => resolveCurrencyValuations(catalog, currencyValuationOverrides),
+    [catalog, currencyValuationOverrides],
+  );
+
+  const handleChangeCurrencyValuation = useCallback(
+    (currencyId: string, twdValue: number) => {
+      const defaultTwdValue = valuationEntries.find(
+        (entry) => entry.currency.id === currencyId,
+      )?.defaultTwdValue;
+      setCurrencyValuationOverrides((prev) => {
+        const next = setCurrencyValuation(
+          prev,
+          currencyId,
+          twdValue,
+          defaultTwdValue,
+        );
+        saveCurrencyValuations(storage, next);
+        return next;
+      });
+    },
+    [storage, valuationEntries],
+  );
+
+  const handleResetCurrencyValuations = useCallback(() => {
+    setCurrencyValuationOverrides({});
+    saveCurrencyValuations(storage, {});
+  }, [storage]);
 
   const persistWalletState = useCallback(
     (nextState: WalletState) => {
@@ -205,6 +248,7 @@ export function App({
       catalog,
       wallet,
       clock,
+      valuations: resolvedValuations,
       spendAmount: parsedSpendAmount,
       paymentMethodFilter,
     });
@@ -213,6 +257,7 @@ export function App({
     catalog,
     wallet,
     clock,
+    resolvedValuations,
     parsedSpendAmount,
     paymentMethodFilter,
   ]);
@@ -325,6 +370,9 @@ export function App({
             themePreference={themePreference}
             resolvedTheme={resolvedTheme}
             onChangeTheme={setThemePreference}
+            valuationEntries={valuationEntries}
+            onChangeCurrencyValuation={handleChangeCurrencyValuation}
+            onResetCurrencyValuations={handleResetCurrencyValuations}
           />
         )}
       </main>

@@ -102,6 +102,68 @@ function formatRuleCapText(breakdown: RuleBreakdown): string {
   return `${periodLabel}上限 ${formatTwdNumber(breakdown.rewardCap.amount)} ${breakdown.currencyUnitLabel} · 封頂金額 NT$${formatTwdNumber(breakdown.spendCeilingTwd)}`;
 }
 
+function formatRuleRateBadge(breakdown: RuleBreakdown): string {
+  if (
+    breakdown.pricingMode === 'per_spend_unit' &&
+    breakdown.spendPerUnitTwd !== undefined
+  ) {
+    return `${formatTwdNumber(breakdown.spendPerUnitTwd)} 元/${breakdown.currencyUnitLabel}`;
+  }
+  return formatRatePercent(breakdown.ratePercent);
+}
+
+function formatComboPricingSummary(combo: PaymentCombo): {
+  label: string;
+  includesCurrencyName: boolean;
+} | null {
+  if (combo.ruleBreakdowns.length === 0) {
+    return null;
+  }
+  const nonOverflow = combo.ruleBreakdowns.filter(
+    (b) => !b.isOverflowFromReplace,
+  );
+  const active = nonOverflow.length > 0 ? nonOverflow : combo.ruleBreakdowns;
+  const hasPerSpendUnit = active.some(
+    (b) => b.pricingMode === 'per_spend_unit' && b.spendPerUnitTwd !== undefined,
+  );
+  const sameCurrency = active.every((b) => b.currencyId === combo.currencyId);
+
+  if (!hasPerSpendUnit && sameCurrency) {
+    const totalRawRate = active.reduce((sum, b) => sum + b.ratePercent, 0);
+    return {
+      label: `${formatRatePercent(totalRawRate)} ${combo.currencyName}`,
+      includesCurrencyName: true,
+    };
+  }
+
+  const parts = active.map((b) =>
+    b.pricingMode === 'per_spend_unit' && b.spendPerUnitTwd !== undefined
+      ? `${formatTwdNumber(b.spendPerUnitTwd)} 元/${b.currencyUnitLabel}`
+      : `${formatRatePercent(b.ratePercent)} ${b.currencyName}`,
+  );
+  return {
+    label: parts.join(' + '),
+    includesCurrencyName: !active.every(
+      (b) => b.pricingMode === 'per_spend_unit',
+    ),
+  };
+}
+
+function formatEstimatedUnitsSummary(combo: PaymentCombo): string | null {
+  const estimates = combo.estimatedRewardsByCurrency;
+  if (!estimates || estimates.length === 0) {
+    return null;
+  }
+  const isPureCashback =
+    estimates.length === 1 && estimates[0]!.currencyId === 'cashback';
+  if (isPureCashback) {
+    return null;
+  }
+  return estimates
+    .map((e) => `${formatTwdNumber(e.units)} ${e.currencyUnitLabel}`)
+    .join(' + ');
+}
+
 function ComboStatusBadges({ combo }: { combo: PaymentCombo }) {
   return (
     <>
@@ -546,6 +608,8 @@ export function LookupView({
                   : [];
               const isExpanded = Boolean(expandedCards[combo.cardId]);
               const detailPanelId = `combo-detail-${combo.cardId}`;
+              const pricingSummary = formatComboPricingSummary(combo);
+              const estimatedUnitsSummary = formatEstimatedUnitsSummary(combo);
               return (
                 <li
                   key={`${combo.cardId}-${combo.paymentMethod}`}
@@ -580,9 +644,22 @@ export function LookupView({
                         <span className="inline-flex items-center rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-100">
                           {PAYMENT_METHOD_LABELS[combo.paymentMethod]}
                         </span>
-                        <span className="inline-flex items-center rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300">
-                          {combo.currencyName}
-                        </span>
+                        {pricingSummary ? (
+                          <>
+                            {!pricingSummary.includesCurrencyName && (
+                              <span className="inline-flex items-center rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300">
+                                {combo.currencyName}
+                              </span>
+                            )}
+                            <span className="inline-flex items-center rounded-lg border border-slate-200 px-2.5 py-1 font-mono text-xs font-semibold text-slate-800 dark:border-slate-700 dark:text-slate-200">
+                              {pricingSummary.label}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="inline-flex items-center rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300">
+                            {combo.currencyName}
+                          </span>
+                        )}
                         <ComboStatusBadges combo={combo} />
                         {hasCappedRule && (
                           <span className="inline-flex items-center rounded-lg bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900 dark:bg-amber-950/70 dark:text-amber-300">
@@ -639,6 +716,11 @@ export function LookupView({
                           >
                             NT${formatTwdNumber(combo.estimatedRewardTwd)}
                           </div>
+                          {estimatedUnitsSummary && (
+                            <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                              約 {estimatedUnitsSummary}
+                            </div>
+                          )}
                           <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-slate-700 dark:text-slate-300">
                             實得 {formatRatePercent(combo.effectiveReturnRate)}
                             {combo.effectiveReturnRate !== combo.headlineReturnRate && (
@@ -738,8 +820,11 @@ export function LookupView({
                                         <p className="font-mono text-[11px] text-slate-600 dark:text-slate-400">
                                           適用消費 NT$
                                           {formatTwdNumber(rule.appliedSpendTwd ?? 0)}
-                                          {' → '}預估 NT$
-                                          {formatTwdNumber(rule.estimatedRewardTwd)}
+                                          {' → '}預估{' '}
+                                          {rule.currencyId !== 'cashback' &&
+                                          rule.estimatedRewardUnits !== undefined
+                                            ? `${formatTwdNumber(rule.estimatedRewardUnits)} ${rule.currencyUnitLabel}（NT$${formatTwdNumber(rule.estimatedRewardTwd)}）`
+                                            : `NT$${formatTwdNumber(rule.estimatedRewardTwd)}`}
                                         </p>
                                       )}
                                     </div>
@@ -748,9 +833,10 @@ export function LookupView({
                                       rule.bonusMode === 'additive'
                                         ? '+'
                                         : ''}
-                                      {formatRatePercent(rule.ratePercent)}
-                                      {rule.effectiveRatePercent !==
-                                        rule.ratePercent && (
+                                      {formatRuleRateBadge(rule)}
+                                      {(rule.pricingMode === 'per_spend_unit' ||
+                                        rule.effectiveRatePercent !==
+                                          rule.ratePercent) && (
                                         <div className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
                                           折合{' '}
                                           {formatRatePercent(
@@ -858,6 +944,9 @@ export function LookupView({
             className="rounded-2xl border border-dashed border-slate-300 bg-slate-100/70 p-4 dark:border-slate-700 dark:bg-slate-900/60"
           >
             {unownedBestCombo ? (
+              (() => {
+                const unownedPricing = formatComboPricingSummary(unownedBestCombo);
+                return (
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
@@ -882,9 +971,22 @@ export function LookupView({
                     <span className="inline-flex items-center rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs dark:bg-slate-800 dark:text-slate-200">
                       {PAYMENT_METHOD_LABELS[unownedBestCombo.paymentMethod]}
                     </span>
-                    <span className="inline-flex items-center rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-600 dark:border-slate-700 dark:text-slate-300">
-                      {unownedBestCombo.currencyName}
-                    </span>
+                    {unownedPricing ? (
+                      <>
+                        {!unownedPricing.includesCurrencyName && (
+                          <span className="inline-flex items-center rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                            {unownedBestCombo.currencyName}
+                          </span>
+                        )}
+                        <span className="inline-flex items-center rounded-lg border border-slate-300 px-2.5 py-1 font-mono text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200">
+                          {unownedPricing.label}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="inline-flex items-center rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                        {unownedBestCombo.currencyName}
+                      </span>
+                    )}
                     <ComboStatusBadges combo={unownedBestCombo} />
                   </div>
                 </div>
@@ -898,6 +1000,8 @@ export function LookupView({
                   </div>
                 </div>
               </div>
+                );
+              })()
             ) : (
               <p className="text-center text-xs text-slate-600 dark:text-slate-400">
                 卡片目錄中目前沒有其他未持有卡片適用於此消費場景。

@@ -14,6 +14,14 @@ export {
   toggleCardQualification,
 } from './qualifications';
 export {
+  listCurrencyValuations,
+  loadCurrencyValuations,
+  resolveCurrencyValuations,
+  saveCurrencyValuations,
+  setCurrencyValuation,
+  VALUATIONS_STORAGE_KEY,
+} from './valuations';
+export {
   loadWalletState,
   resolveSampleWallet,
   saveWalletState,
@@ -32,6 +40,8 @@ export type {
   CardQualification,
   CardValiditySummary,
   Clock,
+  CurrencyRewardEstimate,
+  CurrencyValuationEntry,
   EvaluateRewardsInput,
   EvaluateRewardsResult,
   ForeignTransactionFeeInfo,
@@ -44,6 +54,7 @@ export type {
   RewardCurrency,
   RewardCurrencyId,
   RewardLayer,
+  RewardPricingMode,
   RewardRule,
   RuleBreakdown,
   RuleValidity,

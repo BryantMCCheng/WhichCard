@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SAMPLE_WALLET } from '../data';
+import { SAMPLE_WALLET, SEED_CARD_CATALOG } from '../data';
 import {
   createFixedClock,
   createMemoryStorage,
@@ -1017,7 +1017,9 @@ describe('Top-level App UI Seam', () => {
     await user.click(within(primaryNav).getByRole('button', { name: '我的卡包' }));
 
     const catalogList = screen.getByRole('list', { name: '卡片目錄列表' });
-    expect(within(catalogList).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(catalogList).getAllByRole('listitem')).toHaveLength(
+      SEED_CARD_CATALOG.cards.length,
+    );
 
     // Verify metadata: issuer, verifiedAt, and rule validity summary are clearly shown
     const cubeCheckbox = screen.getByRole('checkbox', {
@@ -1050,7 +1052,9 @@ describe('Top-level App UI Seam', () => {
 
     // Clear search and remove CUBE card from wallet
     await user.clear(searchInput);
-    expect(within(catalogList).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(catalogList).getAllByRole('listitem')).toHaveLength(
+      SEED_CARD_CATALOG.cards.length,
+    );
     await user.click(
       screen.getByRole('checkbox', { name: /國泰世華 CUBE 卡/ }),
     );
@@ -1443,5 +1447,219 @@ describe('Top-level App UI Seam', () => {
     expect(expiredDayItems[0]).toHaveTextContent('權益已過期／待確認');
     expect(expiredDayItems[1]).toHaveTextContent('全年權益卡');
     expect(expiredDayItems[1]).not.toHaveTextContent('權益已過期／待確認');
+  });
+
+  it('displays currency valuation table in SettingsView, persists edits, dynamically re-ranks LookupView Top 3, and supports resetting to defaults', async () => {
+    const user = userEvent.setup();
+    const valuationCatalog: CardCatalog = {
+      version: 1,
+      updatedAt: '2026-01-01',
+      currencies: [
+        { id: 'cashback', name: '刷卡金', defaultTwdValue: 1, unitLabel: '元' },
+        { id: 'tree_points', name: '小樹點', defaultTwdValue: 1, unitLabel: '點' },
+        { id: 'miles', name: '航空哩程', defaultTwdValue: 0.4, unitLabel: '哩' },
+      ],
+      scenarios: [
+        {
+          id: 'domestic_dining',
+          label: '國內餐飲',
+          category: 'dining',
+          region: 'domestic',
+          channel: 'in_person',
+        },
+      ],
+      cards: [
+        {
+          id: 'miles-18',
+          name: '旅人哩程卡',
+          issuer: '匯豐銀行',
+          version: 1,
+          verifiedAt: '2026-01-01',
+          supportedPaymentMethods: ['physical_card'],
+          rules: [
+            {
+              id: 'm18-base',
+              label: '國內一般每 18 元 1 哩',
+              layer: 'base',
+              pricingMode: 'per_spend_unit',
+              spendPerUnitTwd: 18,
+              currencyId: 'miles',
+              rewardCap: { amount: 500, period: 'monthly' },
+            },
+          ],
+        },
+        {
+          id: 'points-3',
+          name: '小樹點 3% 卡',
+          issuer: '國泰世華',
+          version: 1,
+          verifiedAt: '2026-01-01',
+          supportedPaymentMethods: ['physical_card'],
+          rules: [
+            {
+              id: 'p3-base',
+              label: '餐飲回饋 3%',
+              layer: 'base',
+              ratePercent: 3,
+              currencyId: 'tree_points',
+            },
+          ],
+        },
+        {
+          id: 'cash-25',
+          name: '現金 2.5% 卡',
+          issuer: '玉山銀行',
+          version: 1,
+          verifiedAt: '2026-01-01',
+          supportedPaymentMethods: ['physical_card'],
+          rules: [
+            {
+              id: 'c25-base',
+              label: '國內一般 2.5%',
+              layer: 'base',
+              ratePercent: 2.5,
+              currencyId: 'cashback',
+            },
+          ],
+        },
+      ],
+    };
+
+    const storage = createPrepopulatedStorage([
+      'miles-18',
+      'points-3',
+      'cash-25',
+    ]);
+    const clock = createFixedClock('2026-06-15T12:00:00Z');
+
+    const { unmount } = render(
+      <App storage={storage} clock={clock} catalog={valuationCatalog} />,
+    );
+
+    // Default valuations: points-3 (3.0%) > cash-25 (2.5%) > miles-18 (18元/哩 = 2.22%)
+    const initialItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(initialItems.map((el) => el.textContent)).toEqual([
+      expect.stringContaining('小樹點 3% 卡'),
+      expect.stringContaining('現金 2.5% 卡'),
+      expect.stringContaining('旅人哩程卡'),
+    ]);
+    expect(initialItems[0]).toHaveTextContent('3.0%');
+    expect(initialItems[0]).toHaveTextContent('3.0% 小樹點');
+    expect(initialItems[2]).toHaveTextContent('2.22%');
+    expect(initialItems[2]).toHaveTextContent('18 元/哩');
+    expect(initialItems[2]).toHaveTextContent('航空哩程');
+
+    // Entering NT$18,000 hits 500-mile cap (spend ceiling NT$9,000), showing raw units + TWD value
+    const spendInput = screen.getByLabelText('消費金額（選填）');
+    await user.type(spendInput, '18000');
+    const spendItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    const milesSpendCard = spendItems.find((el) =>
+      el.textContent?.includes('旅人哩程卡'),
+    )!;
+    expect(milesSpendCard).toHaveTextContent('500 哩');
+    expect(milesSpendCard).toHaveTextContent('NT$200');
+    expect(milesSpendCard).toHaveTextContent('已達回饋上限');
+    await user.click(within(milesSpendCard).getByRole('button', { name: /展開明細/ }));
+    expect(milesSpendCard).toHaveTextContent('18 元/哩');
+    expect(milesSpendCard).toHaveTextContent('500 哩');
+    await user.clear(spendInput);
+
+    // Navigate to Settings -> inspect valuation table defaults
+    const primaryNav = screen.getByRole('navigation', { name: '主導覽' });
+    await user.click(within(primaryNav).getByRole('button', { name: '設定' }));
+
+    const valuationTable = screen.getByRole('region', { name: '點數估值表' });
+    const resetBtn = within(valuationTable).getByRole('button', {
+      name: '重設為預設估值',
+    });
+    expect(resetBtn).toBeDisabled();
+
+    const cashbackInput = within(valuationTable).getByLabelText(
+      /刷卡金估值/,
+    ) as HTMLInputElement;
+    const pointsInput = within(valuationTable).getByLabelText(
+      /小樹點估值/,
+    ) as HTMLInputElement;
+    const milesInput = within(valuationTable).getByLabelText(
+      /航空哩程估值/,
+    ) as HTMLInputElement;
+
+    expect(cashbackInput.value).toBe('1');
+    expect(pointsInput.value).toBe('1');
+    expect(milesInput.value).toBe('0.4');
+
+    // Raise miles valuation to 0.6 -> 100*0.6/18 = 3.33%
+    // Lower tree_points valuation to 0.5 -> 3%*0.5 = 1.5%
+    await user.clear(milesInput);
+    await user.type(milesInput, '0.6');
+    await user.clear(pointsInput);
+    await user.type(pointsInput, '0.5');
+    expect(resetBtn).toBeEnabled();
+
+    // Return to LookupView -> ranking immediately updates
+    await user.click(within(primaryNav).getByRole('button', { name: '查回饋' }));
+    const updatedItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(updatedItems[0]).toHaveTextContent('旅人哩程卡');
+    expect(updatedItems[0]).toHaveTextContent('3.33%');
+    expect(updatedItems[0]).toHaveTextContent('18 元/哩');
+    expect(updatedItems[1]).toHaveTextContent('現金 2.5% 卡');
+    expect(updatedItems[1]).toHaveTextContent('2.5%');
+    expect(updatedItems[2]).toHaveTextContent('小樹點 3% 卡');
+    expect(updatedItems[2]).toHaveTextContent('1.5%');
+
+    // Remount preserves custom valuations via StorageAdapter
+    unmount();
+    render(<App storage={storage} clock={clock} catalog={valuationCatalog} />);
+    const persistedItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(persistedItems[0]).toHaveTextContent('旅人哩程卡');
+    expect(persistedItems[0]).toHaveTextContent('3.33%');
+
+    // Reset to defaults in Settings -> restores original ranking
+    const navAfterRemount = screen.getByRole('navigation', { name: '主導覽' });
+    await user.click(within(navAfterRemount).getByRole('button', { name: '設定' }));
+    await user.click(
+      screen.getByRole('button', { name: '重設為預設估值' }),
+    );
+    expect(
+      (screen.getByLabelText(/航空哩程估值/) as HTMLInputElement).value,
+    ).toBe('0.4');
+    expect(
+      (screen.getByLabelText(/小樹點估值/) as HTMLInputElement).value,
+    ).toBe('1');
+
+    await user.click(within(navAfterRemount).getByRole('button', { name: '查回饋' }));
+    const resetItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(resetItems[0]).toHaveTextContent('小樹點 3% 卡');
+    expect(resetItems[0]).toHaveTextContent('3.0%');
+    expect(resetItems[2]).toHaveTextContent('旅人哩程卡');
+    expect(resetItems[2]).toHaveTextContent('2.22%');
+  });
+
+  it('includes a representative miles card in the seed catalog that uses per-spend-unit pricing when added to wallet', async () => {
+    const user = userEvent.setup();
+    render(
+      <App
+        storage={createPrepopulatedStorage(['hsbc-traveler-infinite', 'fubon-j'])}
+        clock={createFixedClock('2026-06-15T12:00:00Z')}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '日本實體' }));
+    const items = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('匯豐旅人無限卡');
+    expect(items[0]).toHaveTextContent('4.0%');
+    expect(items[0]).toHaveTextContent('10 元/哩');
   });
 });

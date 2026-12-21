@@ -2,6 +2,7 @@ import { resolveCardQualifications } from './qualifications';
 import type {
   AlternativePaymentCombo,
   CardDefinition,
+  CurrencyRewardEstimate,
   EvaluateRewardsInput,
   EvaluateRewardsResult,
   ForeignTransactionFeeInfo,
@@ -9,6 +10,7 @@ import type {
   PaymentCombo,
   PaymentMethod,
   RewardCurrency,
+  RewardPricingMode,
   RewardRule,
   RuleBreakdown,
   SpendChannel,
@@ -95,12 +97,84 @@ function getCardSwitchablePlans(card: CardDefinition): SwitchablePlan[] {
   return Array.from(planMap.values());
 }
 
+function resolvePricingMode(rule: RewardRule): RewardPricingMode {
+  if (rule.pricingMode) {
+    return rule.pricingMode;
+  }
+  if (
+    rule.spendPerUnitTwd !== undefined &&
+    (rule.ratePercent === undefined || rule.ratePercent === 0)
+  ) {
+    return 'per_spend_unit';
+  }
+  return 'percentage';
+}
+
+function getValidSpendPerUnitTwd(rule: RewardRule): number | null {
+  const step = rule.spendPerUnitTwd;
+  if (step === undefined || !Number.isFinite(step) || step <= 0) {
+    return null;
+  }
+  return step;
+}
+
+function getValidRatePercent(rule: RewardRule): number {
+  const rate = rule.ratePercent;
+  if (rate === undefined || !Number.isFinite(rate) || rate <= 0) {
+    return 0;
+  }
+  return rate;
+}
+
+function getRuleRawRatePercent(rule: RewardRule): number {
+  if (resolvePricingMode(rule) === 'per_spend_unit') {
+    const step = getValidSpendPerUnitTwd(rule);
+    return step === null ? 0 : roundRate(100 / step);
+  }
+  return getValidRatePercent(rule);
+}
+
+function getRuleEffectiveRatePercent(rule: RewardRule, twdValue: number): number {
+  if (!Number.isFinite(twdValue) || twdValue <= 0) {
+    return 0;
+  }
+  if (resolvePricingMode(rule) === 'per_spend_unit') {
+    const step = getValidSpendPerUnitTwd(rule);
+    return step === null ? 0 : roundRate((100 * twdValue) / step);
+  }
+  const rate = getValidRatePercent(rule);
+  return rate <= 0 ? 0 : roundRate(rate * twdValue);
+}
+
+function computeRawUnits(rule: RewardRule, spendForRule: number): number {
+  if (!Number.isFinite(spendForRule) || spendForRule <= 0) {
+    return 0;
+  }
+  if (resolvePricingMode(rule) === 'per_spend_unit') {
+    const step = getValidSpendPerUnitTwd(rule);
+    return step === null ? 0 : spendForRule / step;
+  }
+  const rate = getValidRatePercent(rule);
+  return rate <= 0 ? 0 : (spendForRule * rate) / 100;
+}
+
 function getSpendCeilingTwd(rule: RewardRule): number | null {
-  if (!rule.rewardCap || rule.ratePercent <= 0) {
+  if (!rule.rewardCap) {
     return null;
   }
   const capAmount = Math.max(0, rule.rewardCap.amount);
-  return roundTwd((capAmount * 100) / rule.ratePercent);
+  if (resolvePricingMode(rule) === 'per_spend_unit') {
+    const step = getValidSpendPerUnitTwd(rule);
+    if (step === null) {
+      return null;
+    }
+    return roundTwd(capAmount * step);
+  }
+  const rate = getValidRatePercent(rule);
+  if (rate <= 0) {
+    return null;
+  }
+  return roundTwd((capAmount * 100) / rate);
 }
 
 function ceilingForCompare(ceiling: number | null): number {
@@ -221,10 +295,14 @@ function getCurrencyTwdValue(
   currencyMap: Map<string, RewardCurrency>,
   valuations?: Record<string, number>,
 ): number {
-  if (valuations && valuations[currencyId] !== undefined) {
-    return valuations[currencyId];
+  const custom = valuations?.[currencyId];
+  if (custom !== undefined && Number.isFinite(custom) && custom >= 0) {
+    return custom;
   }
-  return currencyMap.get(currencyId)?.defaultTwdValue ?? 1;
+  return (
+    currencyMap.get(currencyId)?.defaultTwdValue ??
+    (currencyId === 'miles' ? 0.4 : 1)
+  );
 }
 
 function isCurrencyCashEquivalent(
@@ -330,10 +408,16 @@ function buildRuleBreakdown(
   spendForRule?: number,
   isOverflowFromReplace?: boolean,
 ): RuleBreakdown {
+  const pricingMode = resolvePricingMode(rule);
+  const spendPerUnitTwd =
+    pricingMode === 'per_spend_unit'
+      ? (getValidSpendPerUnitTwd(rule) ?? undefined)
+      : undefined;
+  const rawRatePercent = getRuleRawRatePercent(rule);
   const twdValue = getCurrencyTwdValue(rule.currencyId, currencyMap, valuations);
   const currency = currencyMap.get(rule.currencyId);
   const spendCeilingTwd = getSpendCeilingTwd(rule);
-  const effectiveRatePercent = roundRate(rule.ratePercent * twdValue);
+  const effectiveRatePercent = getRuleEffectiveRatePercent(rule, twdValue);
 
   if (spendForRule === undefined) {
     return {
@@ -342,11 +426,13 @@ function buildRuleBreakdown(
       layer: rule.layer,
       bonusMode: rule.layer === 'bonus' ? (rule.bonusMode ?? 'additive') : undefined,
       exclusiveGroup: rule.exclusiveGroup,
-      ratePercent: rule.ratePercent,
+      pricingMode,
+      ratePercent: rawRatePercent,
+      ...(spendPerUnitTwd !== undefined ? { spendPerUnitTwd } : {}),
       effectiveRatePercent,
       currencyId: rule.currencyId,
       currencyName: currency?.name ?? rule.currencyId,
-      currencyUnitLabel: currency?.unitLabel ?? '元',
+      currencyUnitLabel: currency?.unitLabel ?? (rule.currencyId === 'miles' ? '哩' : '元'),
       rewardCap: rule.rewardCap,
       spendCeilingTwd,
       minSpendTwd: rule.minSpendTwd,
@@ -355,10 +441,10 @@ function buildRuleBreakdown(
     };
   }
 
-  const rawUnits = (spendForRule * rule.ratePercent) / 100;
+  const rawUnits = computeRawUnits(rule, spendForRule);
   const isCapped =
     rule.rewardCap !== undefined && rawUnits > rule.rewardCap.amount + 1e-9;
-  const earnedUnits = isCapped ? rule.rewardCap!.amount : rawUnits;
+  const earnedUnits = isCapped ? Math.max(0, rule.rewardCap!.amount) : rawUnits;
   const appliedSpendTwd =
     isCapped && spendCeilingTwd !== null
       ? Math.min(spendForRule, spendCeilingTwd)
@@ -371,11 +457,13 @@ function buildRuleBreakdown(
     layer: rule.layer,
     bonusMode: rule.layer === 'bonus' ? (rule.bonusMode ?? 'additive') : undefined,
     exclusiveGroup: rule.exclusiveGroup,
-    ratePercent: rule.ratePercent,
+    pricingMode,
+    ratePercent: rawRatePercent,
+    ...(spendPerUnitTwd !== undefined ? { spendPerUnitTwd } : {}),
     effectiveRatePercent,
     currencyId: rule.currencyId,
     currencyName: currency?.name ?? rule.currencyId,
-    currencyUnitLabel: currency?.unitLabel ?? '元',
+    currencyUnitLabel: currency?.unitLabel ?? (rule.currencyId === 'miles' ? '哩' : '元'),
     rewardCap: rule.rewardCap,
     spendCeilingTwd,
     minSpendTwd: rule.minSpendTwd,
@@ -385,6 +473,30 @@ function buildRuleBreakdown(
     isCapped,
     ...(isOverflowFromReplace ? { isOverflowFromReplace: true } : {}),
   };
+}
+
+function summarizeEstimatedRewardsByCurrency(
+  breakdowns: RuleBreakdown[],
+): CurrencyRewardEstimate[] {
+  const byCurrency = new Map<string, CurrencyRewardEstimate>();
+  for (const b of breakdowns) {
+    const units = b.estimatedRewardUnits ?? 0;
+    const twd = b.estimatedRewardTwd ?? 0;
+    const existing = byCurrency.get(b.currencyId);
+    if (existing) {
+      existing.units = roundUnits(existing.units + units);
+      existing.twd = roundTwd(existing.twd + twd);
+    } else {
+      byCurrency.set(b.currencyId, {
+        currencyId: b.currencyId,
+        currencyName: b.currencyName,
+        currencyUnitLabel: b.currencyUnitLabel,
+        units: roundUnits(units),
+        twd: roundTwd(twd),
+      });
+    }
+  }
+  return Array.from(byCurrency.values());
 }
 
 function getRuleScore(
@@ -405,6 +517,8 @@ interface CandidatePlan {
   headlineReturnRate: number;
   effectiveReturnRate: number;
   estimatedRewardTwd?: number;
+  estimatedRewardUnits?: number;
+  estimatedRewardsByCurrency?: CurrencyRewardEstimate[];
   spendCeilingTwd: number | null;
   requiresSwitchablePlan: boolean;
   switchablePlanId?: string;
@@ -574,13 +688,30 @@ function evaluateCardPaymentMethodForPlan(
       fallbackRule,
       [],
     );
+    const fallbackUnitLabel =
+      fallbackCurrency?.unitLabel ?? (fallbackCurrencyId === 'miles' ? '哩' : '元');
     return {
       paymentMethod,
       effectiveReturnRate: 0,
       headlineReturnRate: 0,
-      ...(spendAmount !== undefined ? { estimatedRewardTwd: 0 } : {}),
+      ...(spendAmount !== undefined
+        ? {
+            estimatedRewardTwd: 0,
+            estimatedRewardUnits: 0,
+            estimatedRewardsByCurrency: [
+              {
+                currencyId: fallbackCurrencyId,
+                currencyName: fallbackCurrency?.name ?? fallbackCurrencyId,
+                currencyUnitLabel: fallbackUnitLabel,
+                units: 0,
+                twd: 0,
+              },
+            ],
+          }
+        : {}),
       currencyId: fallbackCurrencyId,
       currencyName: fallbackCurrency?.name ?? fallbackCurrencyId,
+      currencyUnitLabel: fallbackUnitLabel,
       spendCeilingTwd: null,
       matchedRuleIds: [],
       ruleBreakdowns: [],
@@ -602,12 +733,19 @@ function evaluateCardPaymentMethodForPlan(
       rule.minSpendTwd !== undefined &&
       spendAmount < rule.minSpendTwd
     ) {
+      const pricingMode = resolvePricingMode(rule);
+      const spendPerUnitTwd =
+        pricingMode === 'per_spend_unit'
+          ? (getValidSpendPerUnitTwd(rule) ?? undefined)
+          : undefined;
       const twdValue = getCurrencyTwdValue(rule.currencyId, currencyMap, valuations);
       unmetMinSpendRules.push({
         ruleId: rule.id,
         label: rule.label,
-        ratePercent: rule.ratePercent,
-        effectiveRatePercent: roundRate(rule.ratePercent * twdValue),
+        pricingMode,
+        ratePercent: getRuleRawRatePercent(rule),
+        ...(spendPerUnitTwd !== undefined ? { spendPerUnitTwd } : {}),
+        effectiveRatePercent: getRuleEffectiveRatePercent(rule, twdValue),
         minSpendTwd: rule.minSpendTwd,
         shortfallTwd: roundTwd(rule.minSpendTwd - spendAmount),
       });
@@ -626,13 +764,30 @@ function evaluateCardPaymentMethodForPlan(
       firstMatched,
       [],
     );
+    const unitLabel =
+      currency?.unitLabel ?? (firstMatched.currencyId === 'miles' ? '哩' : '元');
     return {
       paymentMethod,
       effectiveReturnRate: 0,
       headlineReturnRate: 0,
-      ...(spendAmount !== undefined ? { estimatedRewardTwd: 0 } : {}),
+      ...(spendAmount !== undefined
+        ? {
+            estimatedRewardTwd: 0,
+            estimatedRewardUnits: 0,
+            estimatedRewardsByCurrency: [
+              {
+                currencyId: firstMatched.currencyId,
+                currencyName: currency?.name ?? firstMatched.currencyId,
+                currencyUnitLabel: unitLabel,
+                units: 0,
+                twd: 0,
+              },
+            ],
+          }
+        : {}),
       currencyId: firstMatched.currencyId,
       currencyName: currency?.name ?? firstMatched.currencyId,
+      currencyUnitLabel: unitLabel,
       spendCeilingTwd: null,
       matchedRuleIds: [],
       ruleBreakdowns: [],
@@ -713,6 +868,11 @@ function evaluateCardPaymentMethodForPlan(
     const estimatedRewardTwd = roundTwd(
       breakdowns.reduce((sum, b) => sum + (b.estimatedRewardTwd ?? 0), 0),
     );
+    const estimatedRewardsByCurrency = summarizeEstimatedRewardsByCurrency(breakdowns);
+    const estimatedRewardUnits =
+      estimatedRewardsByCurrency.length === 1
+        ? estimatedRewardsByCurrency[0]!.units
+        : undefined;
     const effectiveReturnRate = roundRate((estimatedRewardTwd / spendAmount) * 100);
     return {
       rules,
@@ -720,6 +880,8 @@ function evaluateCardPaymentMethodForPlan(
       headlineReturnRate,
       effectiveReturnRate,
       estimatedRewardTwd,
+      ...(estimatedRewardUnits !== undefined ? { estimatedRewardUnits } : {}),
+      estimatedRewardsByCurrency,
       spendCeilingTwd,
       requiresSwitchablePlan,
       ...(switchablePlanId !== undefined ? { switchablePlanId } : {}),
@@ -849,8 +1011,15 @@ function evaluateCardPaymentMethodForPlan(
     ...(bestCandidate.estimatedRewardTwd !== undefined
       ? { estimatedRewardTwd: bestCandidate.estimatedRewardTwd }
       : {}),
+    ...(bestCandidate.estimatedRewardUnits !== undefined
+      ? { estimatedRewardUnits: bestCandidate.estimatedRewardUnits }
+      : {}),
+    ...(bestCandidate.estimatedRewardsByCurrency !== undefined
+      ? { estimatedRewardsByCurrency: bestCandidate.estimatedRewardsByCurrency }
+      : {}),
     currencyId: primaryBreakdown.currencyId,
     currencyName: primaryBreakdown.currencyName,
+    currencyUnitLabel: primaryBreakdown.currencyUnitLabel,
     spendCeilingTwd: bestCandidate.spendCeilingTwd,
     matchedRuleIds: bestCandidate.breakdowns.map((b) => b.ruleId),
     ruleBreakdowns: bestCandidate.breakdowns,

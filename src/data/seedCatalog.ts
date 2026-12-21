@@ -548,5 +548,33 @@ export const SEED_CARD_CATALOG: CardCatalog = {
         },
       ],
     },
+    {
+      id: 'hsbc-traveler-infinite',
+      name: '匯豐旅人無限卡',
+      issuer: '匯豐銀行',
+      version: 1,
+      verifiedAt: '2026-01-01',
+      supportedPaymentMethods: ['physical_card', 'online_card', 'apple_pay'],
+      rules: [
+        {
+          id: 'hsbc-traveler-domestic',
+          label: '國內一般消費每 18 元 1 哩',
+          layer: 'base',
+          pricingMode: 'per_spend_unit',
+          spendPerUnitTwd: 18,
+          currencyId: 'miles',
+          regions: ['domestic'],
+        },
+        {
+          id: 'hsbc-traveler-foreign',
+          label: '海外一般消費每 10 元 1 哩',
+          layer: 'base',
+          pricingMode: 'per_spend_unit',
+          spendPerUnitTwd: 10,
+          currencyId: 'miles',
+          regions: ['foreign'],
+        },
+      ],
+    },
   ],
 };

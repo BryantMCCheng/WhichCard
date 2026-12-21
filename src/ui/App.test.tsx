@@ -59,19 +59,19 @@ describe('Top-level App UI Seam', () => {
     const items = within(resultList).getAllByRole('listitem');
     expect(items).toHaveLength(3);
 
-    expect(items[0]).toHaveTextContent('國泰世華 CUBE 卡');
-    expect(items[0]).toHaveTextContent('實體刷卡');
-    expect(items[0]).toHaveTextContent('3.3%');
-    expect(items[0]).toHaveTextContent('小樹點');
+    expect(items[0]).toHaveTextContent('永豐 SPORT 卡');
+    expect(items[0]).toHaveTextContent('Apple Pay');
+    expect(items[0]).toHaveTextContent('5.0%');
+    expect(items[0]).toHaveTextContent('豐點');
 
-    expect(items[1]).toHaveTextContent('台新 @GoGo 卡');
-    expect(items[1]).toHaveTextContent('LINE Pay');
-    expect(items[1]).toHaveTextContent('2.8%');
-    expect(items[1]).toHaveTextContent('台新 Point');
+    expect(items[1]).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(items[1]).toHaveTextContent('實體刷卡');
+    expect(items[1]).toHaveTextContent('3.0%');
+    expect(items[1]).toHaveTextContent('小樹點');
 
-    expect(items[2]).toHaveTextContent('玉山 Unicard');
-    expect(items[2]).toHaveTextContent('Apple Pay');
-    expect(items[2]).toHaveTextContent('2.0%');
+    expect(items[2]).toHaveTextContent('玉山 U Bear 信用卡');
+    expect(items[2]).toHaveTextContent('LINE Pay');
+    expect(items[2]).toHaveTextContent('3.0%');
     expect(items[2]).toHaveTextContent('刷卡金');
 
     // Switching to '網購消費' updates the Top 3 ranking
@@ -79,10 +79,13 @@ describe('Top-level App UI Seam', () => {
     const onlineItems = within(
       screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
     ).getAllByRole('listitem');
-    expect(onlineItems[0]).toHaveTextContent('台新 @GoGo 卡');
-    expect(onlineItems[0]).toHaveTextContent('線上刷卡');
-    expect(onlineItems[0]).toHaveTextContent('3.8%');
-    expect(onlineItems[0]).toHaveTextContent('台新 Point');
+    expect(onlineItems[0]).toHaveTextContent('永豐 SPORT 卡');
+    expect(onlineItems[0]).toHaveTextContent('Apple Pay');
+    expect(onlineItems[0]).toHaveTextContent('5.0%');
+    expect(onlineItems[0]).toHaveTextContent('豐點');
+    expect(onlineItems[1]).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(onlineItems[1]).toHaveTextContent('線上刷卡');
+    expect(onlineItems[1]).toHaveTextContent('3.0%');
   });
 
   it('navigates between Lookup, Wallet, and Settings views using hash URLs and restores view on remount', async () => {
@@ -700,9 +703,9 @@ describe('Top-level App UI Seam', () => {
     const sevenItems = within(
       screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
     ).getAllByRole('listitem');
-    expect(sevenItems[0]).toHaveTextContent('玉山 Unicard');
+    expect(sevenItems[0]).toHaveTextContent('玉山 U Bear 信用卡');
     expect(sevenItems[0]).toHaveTextContent('LINE Pay');
-    expect(sevenItems[0]).toHaveTextContent('3.5%');
+    expect(sevenItems[0]).toHaveTextContent('3.0%');
 
     // Search '小七' -> also hits 7-ELEVEN
     await user.type(searchInput, '小七');
@@ -746,8 +749,8 @@ describe('Top-level App UI Seam', () => {
     const jpItems = within(
       screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
     ).getAllByRole('listitem');
-    expect(jpItems[0]).toHaveTextContent('台北富邦 J 卡');
-    expect(jpItems[0]).toHaveTextContent('3.5%');
+    expect(jpItems[0]).toHaveTextContent('星展 eco 永續卡');
+    expect(jpItems[0]).toHaveTextContent('5.0%');
 
     // 1-tap quick shortcuts work directly below the search box
     const shortcutGroup = screen.getByRole('group', {
@@ -804,8 +807,8 @@ describe('Top-level App UI Seam', () => {
     const diningItems = within(
       screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
     ).getAllByRole('listitem');
-    expect(diningItems[0]).toHaveTextContent('國泰世華 CUBE 卡');
-    expect(diningItems[0]).toHaveTextContent('3.3%');
+    expect(diningItems[0]).toHaveTextContent('永豐 SPORT 卡');
+    expect(diningItems[0]).toHaveTextContent('5.0%');
   });
 
   it('filters results live via Payment Method quick filter pills', async () => {
@@ -835,12 +838,12 @@ describe('Top-level App UI Seam', () => {
     const linePayItems = within(
       screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
     ).getAllByRole('listitem');
-    expect(linePayItems).toHaveLength(3);
+    expect(linePayItems).toHaveLength(2);
     for (const item of linePayItems) {
       expect(item).toHaveTextContent('LINE Pay');
     }
-    expect(linePayItems[0]).toHaveTextContent('台新 @GoGo 卡');
-    expect(linePayItems[0]).toHaveTextContent('2.8%');
+    expect(linePayItems[0]).toHaveTextContent('玉山 U Bear 信用卡');
+    expect(linePayItems[0]).toHaveTextContent('3.0%');
 
     // Filter to 實體刷卡 only
     await user.click(
@@ -854,16 +857,17 @@ describe('Top-level App UI Seam', () => {
       expect(item).toHaveTextContent('實體刷卡');
     }
     expect(physicalItems[0]).toHaveTextContent('國泰世華 CUBE 卡');
-    expect(physicalItems[0]).toHaveTextContent('3.3%');
+    expect(physicalItems[0]).toHaveTextContent('3.0%');
 
     // Reset to 全部
     await user.click(within(filterGroup).getByRole('button', { name: '全部' }));
     const allItems = within(
       screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
     ).getAllByRole('listitem');
-    expect(allItems[0]).toHaveTextContent('國泰世華 CUBE 卡');
-    expect(allItems[1]).toHaveTextContent('台新 @GoGo 卡');
-    expect(allItems[1]).toHaveTextContent('LINE Pay');
+    expect(allItems[0]).toHaveTextContent('永豐 SPORT 卡');
+    expect(allItems[0]).toHaveTextContent('Apple Pay');
+    expect(allItems[1]).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(allItems[1]).toHaveTextContent('實體刷卡');
   });
 
   it('surfaces Merchant Payment Acceptance restrictions and General Spend Exclusion in LookupView', async () => {
@@ -987,14 +991,14 @@ describe('Top-level App UI Seam', () => {
     expect(
       screen.queryByRole('heading', { name: '建立我的卡包' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText(/已比較卡包 4 張卡/)).toBeInTheDocument();
+    expect(screen.getByText(/已比較卡包 5 張卡/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '國內餐飲' }));
     const items = within(
       screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
     ).getAllByRole('listitem');
     expect(items).toHaveLength(3);
-    expect(items[0]).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(items[0]).toHaveTextContent('永豐 SPORT 卡');
 
     // Remounting skips onboarding and preserves sample wallet
     unmount();
@@ -1002,7 +1006,7 @@ describe('Top-level App UI Seam', () => {
     expect(
       screen.queryByRole('heading', { name: '建立我的卡包' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText(/已比較卡包 4 張卡/)).toBeInTheDocument();
+    expect(screen.getByText(/已比較卡包 5 張卡/)).toBeInTheDocument();
   });
 
   it('searches catalog, shows issuer/verified date/rule validity summary, toggles cards in/out, and persists across remount', async () => {
@@ -1025,8 +1029,8 @@ describe('Top-level App UI Seam', () => {
     const cubeCheckbox = screen.getByRole('checkbox', {
       name: /國泰世華 CUBE 卡/,
     });
-    const gogoCheckbox = screen.getByRole('checkbox', {
-      name: /台新 @GoGo 卡/,
+    const richartCheckbox = screen.getByRole('checkbox', {
+      name: /台新 Richart 卡/,
     });
     const fubonCheckbox = screen.getByRole('checkbox', {
       name: /台北富邦 J 卡/,
@@ -1034,20 +1038,19 @@ describe('Top-level App UI Seam', () => {
 
     expect(cubeCheckbox).toBeChecked();
     expect(fubonCheckbox).toBeChecked();
-    expect(gogoCheckbox).not.toBeChecked();
+    expect(richartCheckbox).not.toBeChecked();
 
     expect(catalogList).toHaveTextContent('國泰世華');
-    expect(catalogList).toHaveTextContent('2026-01-01');
-    expect(catalogList).toHaveTextContent('2026-01-01 ~ 2026-06-30');
-    expect(catalogList).toHaveTextContent('最早至 2026-06-30（最晚至 2026-12-31）');
+    expect(catalogList).toHaveTextContent('2026-12-20');
+    expect(catalogList).toHaveTextContent('2026-07-01 ~ 2026-12-31');
 
-    // Search catalog for '台新' -> filters down to @GoGo card and toggle it ON
+    // Search catalog for '台新' -> filters down to Richart card and toggle it ON
     const searchInput = screen.getByRole('searchbox', { name: '搜尋卡片目錄' });
     await user.type(searchInput, '台新');
     expect(within(catalogList).getAllByRole('listitem')).toHaveLength(1);
-    await user.click(screen.getByRole('checkbox', { name: /台新 @GoGo 卡/ }));
+    await user.click(screen.getByRole('checkbox', { name: /台新 Richart 卡/ }));
     expect(
-      screen.getByRole('checkbox', { name: /台新 @GoGo 卡/ }),
+      screen.getByRole('checkbox', { name: /台新 Richart 卡/ }),
     ).toBeChecked();
 
     // Clear search and remove CUBE card from wallet
@@ -1069,7 +1072,7 @@ describe('Top-level App UI Seam', () => {
       screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
     ).getAllByRole('listitem');
     expect(lookupItems).toHaveLength(2);
-    expect(lookupItems[0]).toHaveTextContent('台新 @GoGo 卡');
+    expect(lookupItems[0]).toHaveTextContent('台新 Richart 卡');
     expect(lookupItems[1]).toHaveTextContent('台北富邦 J 卡');
 
     // Remount App (simulate browser reload) -> persisted wallet state is restored intact
@@ -1078,7 +1081,7 @@ describe('Top-level App UI Seam', () => {
     render(<App storage={storage} clock={clock} />);
 
     expect(
-      screen.getByRole('checkbox', { name: /台新 @GoGo 卡/ }),
+      screen.getByRole('checkbox', { name: /台新 Richart 卡/ }),
     ).toBeChecked();
     expect(
       screen.getByRole('checkbox', { name: /台北富邦 J 卡/ }),
@@ -1124,19 +1127,19 @@ describe('Top-level App UI Seam', () => {
     const unownedRegion = screen.getByRole('region', {
       name: '未持有卡片目錄最佳解',
     });
-    expect(unownedRegion).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(unownedRegion).toHaveTextContent('永豐 DAWHO 大戶現金回饋卡');
     expect(unownedRegion).toHaveTextContent('實體刷卡');
-    expect(unownedRegion).toHaveTextContent('3.3%');
-    expect(unownedRegion).toHaveTextContent('小樹點');
+    expect(unownedRegion).toHaveTextContent('5.0%');
+    expect(unownedRegion).toHaveTextContent('刷卡金');
 
     // Switching scenario updates the unowned reference card too
     await user.click(screen.getByRole('button', { name: '網購消費' }));
-    expect(unownedRegion).toHaveTextContent('台新 @GoGo 卡');
-    expect(unownedRegion).toHaveTextContent('3.8%');
-    expect(unownedRegion).toHaveTextContent('台新 Point');
+    expect(unownedRegion).toHaveTextContent('永豐 SPORT 卡');
+    expect(unownedRegion).toHaveTextContent('5.0%');
+    expect(unownedRegion).toHaveTextContent('豐點');
     expect(
       screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
-    ).not.toHaveTextContent('台新 @GoGo 卡');
+    ).not.toHaveTextContent('永豐 SPORT 卡');
 
     // Turning switch OFF hides unowned catalog reference
     await user.click(unownedSwitch);
@@ -1149,12 +1152,12 @@ describe('Top-level App UI Seam', () => {
     const user = userEvent.setup();
     render(
       <App
-        storage={createPrepopulatedStorage(SAMPLE_WALLET.cardIds)}
-        clock={createFixedClock('2026-06-15T12:00:00Z')}
+        storage={createPrepopulatedStorage(['cathay-cube', 'esun-ubear', 'dbs-eco'])}
+        clock={createFixedClock('2026-12-20T12:00:00Z')}
       />,
     );
 
-    // Domestic dining: CUBE wins with 樂饗購 plan (3.3%)
+    // Domestic dining: CUBE (Lv2 unlimited) wins over U Bear (ceiling 7,500) with 樂饗購 plan (3.0%)
     await user.click(screen.getByRole('button', { name: '國內餐飲' }));
     const diningItems = within(
       screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
@@ -1176,61 +1179,69 @@ describe('Top-level App UI Seam', () => {
 
   it('toggles per-card qualifications (tiers and tasks) in WalletView, updates LookupView rankings immediately, and persists via StorageAdapter', async () => {
     const user = userEvent.setup();
-    const storage = createPrepopulatedStorage(SAMPLE_WALLET.cardIds);
-    const clock = createFixedClock('2026-06-15T12:00:00Z');
+    const storage = createPrepopulatedStorage([
+      'cathay-cube',
+      'esun-ubear',
+      'dbs-eco',
+    ]);
+    const clock = createFixedClock('2026-12-20T12:00:00Z');
 
     const { unmount } = render(<App storage={storage} clock={clock} />);
 
-    // Baseline on 國內餐飲: CUBE (Level 3 default) 3.3% > @GoGo (autopay default) 2.8%
+    // Baseline on 國內餐飲: CUBE (Level 2 default, unlimited) 3.0% > U Bear (autopay default, capped 7,500) 3.0%
     await user.click(screen.getByRole('button', { name: '國內餐飲' }));
     const initialItems = within(
       screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
     ).getAllByRole('listitem');
     expect(initialItems[0]).toHaveTextContent('國泰世華 CUBE 卡');
-    expect(initialItems[0]).toHaveTextContent('3.3%');
-    expect(initialItems[1]).toHaveTextContent('台新 @GoGo 卡');
-    expect(initialItems[1]).toHaveTextContent('2.8%');
+    expect(initialItems[0]).toHaveTextContent('3.0%');
+    expect(initialItems[1]).toHaveTextContent('玉山 U Bear 信用卡');
+    expect(initialItems[1]).toHaveTextContent('3.0%');
 
     // Navigate to WalletView and switch CUBE to Level 1
     const primaryNav = screen.getByRole('navigation', { name: '主導覽' });
     await user.click(within(primaryNav).getByRole('button', { name: '我的卡包' }));
 
-    const lv3Radio = screen.getByRole('radio', { name: /Level 3/ });
+    const lv2Radio = screen.getByRole('radio', { name: /Level 2/ });
     const lv1Radio = screen.getByRole('radio', { name: /Level 1/ });
-    expect(lv3Radio).toBeChecked();
+    expect(lv2Radio).toBeChecked();
     expect(lv1Radio).not.toBeChecked();
 
     await user.click(lv1Radio);
     expect(lv1Radio).toBeChecked();
 
-    // Return to LookupView: @GoGo (2.8%) overtakes CUBE (now 2.0%)
+    // Return to LookupView: U Bear (3.0%) overtakes CUBE (now 2.0%)
     await user.click(within(primaryNav).getByRole('button', { name: '查回饋' }));
     await user.click(screen.getByRole('button', { name: '國內餐飲' }));
     const afterTierItems = within(
       screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
     ).getAllByRole('listitem');
-    expect(afterTierItems[0]).toHaveTextContent('台新 @GoGo 卡');
-    expect(afterTierItems[0]).toHaveTextContent('2.8%');
+    expect(afterTierItems[0]).toHaveTextContent('玉山 U Bear 信用卡');
+    expect(afterTierItems[0]).toHaveTextContent('3.0%');
     expect(
       afterTierItems.find((el) => el.textContent?.includes('國泰世華 CUBE 卡')),
     ).toHaveTextContent('2.0%');
 
-    // Navigate to WalletView and uncheck @GoGo autopay task
+    // Navigate to WalletView and uncheck U Bear autopay task
     await user.click(within(primaryNav).getByRole('button', { name: '我的卡包' }));
-    const autopayCheckbox = screen.getByRole('checkbox', {
-      name: /台新帳戶自動扣繳/,
+    const ubearRow = screen
+      .getByText('玉山 U Bear 信用卡')
+      .closest('li') as HTMLElement;
+    const autopayCheckbox = within(ubearRow).getByRole('checkbox', {
+      name: /帳單 e 化＋玉山帳戶自扣/,
     });
     expect(autopayCheckbox).toBeChecked();
     await user.click(autopayCheckbox);
     expect(autopayCheckbox).not.toBeChecked();
 
-    // Return to LookupView on 網購消費: @GoGo drops from 3.8% to 0.3%
+    // Return to LookupView on 網購消費: U Bear drops from 3.0% to 0.5%
     await user.click(within(primaryNav).getByRole('button', { name: '查回饋' }));
     await user.click(screen.getByRole('button', { name: '網購消費' }));
     const onlineItems = within(
       screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
     ).getAllByRole('listitem');
-    expect(onlineItems[0]).not.toHaveTextContent('台新 @GoGo 卡');
+    expect(onlineItems[0]).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(onlineItems[0]).toHaveTextContent('2.0%');
 
     // Remount App with same storage: modified qualifications persist
     unmount();
@@ -1240,14 +1251,13 @@ describe('Top-level App UI Seam', () => {
     const persistedItems = within(
       screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
     ).getAllByRole('listitem');
-    // Persisted: CUBE Lv1 (2.0%, unlimited cap) beats Unicard (2.0%, capped at NT$50,000); @GoGo (0.3%) falls outside Top 3
+    // Persisted: CUBE Lv1 (2.0%) > eco (1.0%) > U Bear (0.5%)
     expect(persistedItems[0]).toHaveTextContent('國泰世華 CUBE 卡');
     expect(persistedItems[0]).toHaveTextContent('2.0%');
-    expect(persistedItems[1]).toHaveTextContent('玉山 Unicard');
-    expect(persistedItems[1]).toHaveTextContent('2.0%');
-    expect(
-      persistedItems.find((el) => el.textContent?.includes('台新 @GoGo 卡')),
-    ).toBeUndefined();
+    expect(persistedItems[1]).toHaveTextContent('星展 eco 永續卡');
+    expect(persistedItems[1]).toHaveTextContent('1.0%');
+    expect(persistedItems[2]).toHaveTextContent('玉山 U Bear 信用卡');
+    expect(persistedItems[2]).toHaveTextContent('0.5%');
   });
 
   it('ranks foreign spend by gross rate and displays 1.5% FTF or fee-free badges only on foreign scenarios (ADR-0003)', async () => {
@@ -1649,18 +1659,18 @@ describe('Top-level App UI Seam', () => {
     const user = userEvent.setup();
     render(
       <App
-        storage={createPrepopulatedStorage(['hsbc-traveler-infinite', 'fubon-j'])}
-        clock={createFixedClock('2026-06-15T12:00:00Z')}
+        storage={createPrepopulatedStorage(['hsbc-travel-signature', 'ctbc-linepay'])}
+        clock={createFixedClock('2026-12-20T12:00:00Z')}
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: '日本實體' }));
+    await user.click(screen.getByRole('button', { name: '國內一般消費' }));
     const items = within(
       screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
     ).getAllByRole('listitem');
-    expect(items[0]).toHaveTextContent('匯豐旅人無限卡');
-    expect(items[0]).toHaveTextContent('4.0%');
-    expect(items[0]).toHaveTextContent('10 元/哩');
+    expect(items[0]).toHaveTextContent('匯豐 旅人御璽卡');
+    expect(items[0]).toHaveTextContent('2.22%');
+    expect(items[0]).toHaveTextContent('18 元/哩');
   });
 
   it('adds, validates, edits, persists, and deletes a standalone custom card via the progressive editor in WalletView', async () => {
@@ -2001,5 +2011,125 @@ describe('Top-level App UI Seam', () => {
         screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
       ).getAllByRole('listitem')[0],
     ).toHaveTextContent('3.5%');
+  });
+
+  it('passes end-to-end Taiwan checkout regressions through App UI seam (#11)', async () => {
+    const user = userEvent.setup();
+    const storage = createPrepopulatedStorage(SAMPLE_WALLET.cardIds);
+    const clock = createFixedClock('2026-12-20T12:00:00Z');
+
+    const { unmount } = render(<App storage={storage} clock={clock} />);
+
+    // 1. 全聯排除與收款限制：LINE Pay / 街口支付被過濾，CUBE 集精選 2.0% 勝出且提示切換方案
+    await user.click(screen.getByRole('button', { name: '全聯' }));
+    const pxItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(pxItems[0]).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(pxItems[0]).toHaveTextContent('2.0%');
+    expect(pxItems[0]).toHaveTextContent('需切換至『集精選』方案');
+    expect(pxItems[1]).toHaveTextContent('0.0%');
+    expect(pxItems[1]).toHaveTextContent('非一般消費排除');
+
+    const filterGroup = screen.getByRole('group', { name: '支付方式篩選' });
+    await user.click(
+      within(filterGroup).getByRole('button', { name: '街口支付' }),
+    );
+    expect(
+      screen.queryByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/不支援「街口支付」/)).toBeInTheDocument();
+    await user.click(within(filterGroup).getByRole('button', { name: '全部' }));
+
+    // 2. 7-11 行動支付勝過實體卡：玉山 U Bear LINE Pay 3.0% > CUBE 集精選實體 2.0%
+    const searchInput = screen.getByRole('searchbox', {
+      name: '搜尋消費場景或精選商家',
+    });
+    await user.type(searchInput, '7-11');
+    await user.click(
+      within(screen.getByRole('list', { name: '搜尋建議' })).getByRole(
+        'button',
+        { name: /7-ELEVEN/ },
+      ),
+    );
+    const sevenItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(sevenItems[0]).toHaveTextContent('玉山 U Bear 信用卡');
+    expect(sevenItems[0]).toHaveTextContent('LINE Pay');
+    expect(sevenItems[0]).toHaveTextContent('3.0%');
+    expect(sevenItems[1]).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(sevenItems[1]).toHaveTextContent('實體刷卡');
+    expect(sevenItems[1]).toHaveTextContent('2.0%');
+    expect(sevenItems[1]).toHaveTextContent('需切換至『集精選』方案');
+
+    // 3. 大額買筆電（NT$50,000）觸發低封頂高趴卡截斷重排
+    await user.click(screen.getByRole('button', { name: '網購消費' }));
+    const smallOnline = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(smallOnline[0]).toHaveTextContent('永豐 SPORT 卡');
+    expect(smallOnline[0]).toHaveTextContent('5.0%');
+
+    const spendInput = screen.getByLabelText(/消費金額/);
+    await user.type(spendInput, '50000');
+    const laptop50k = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(laptop50k[0]).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(laptop50k[0]).toHaveTextContent('NT$1,500');
+    expect(laptop50k[1]).toHaveTextContent('匯豐 旅人御璽卡');
+    expect(laptop50k[2]).toHaveTextContent('永豐 SPORT 卡');
+    expect(laptop50k[2]).toHaveTextContent('NT$850');
+    await user.clear(spendInput);
+
+    // 4. 日本實體原始回饋排序＋1.5% 國外交易手續費提示（與免手續費跨境掃碼對比）
+    await user.click(screen.getByRole('button', { name: '日本實體' }));
+    const jpItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(jpItems[0]).toHaveTextContent('星展 eco 永續卡');
+    expect(jpItems[0]).toHaveTextContent('5.0%');
+    expect(jpItems[0]).toHaveTextContent('另收 1.5% 國外交易手續費');
+
+    // 5. 哩程卡估值調整影響排名（0.4 → 0.8 後，匯豐旅人御璽卡 5.33% 逆轉登上日本實體第 1 名）
+    const primaryNav = screen.getByRole('navigation', { name: '主導覽' });
+    await user.click(within(primaryNav).getByRole('button', { name: '設定' }));
+    const milesInput = screen.getByLabelText(/航空哩程估值/);
+    await user.clear(milesInput);
+    await user.type(milesInput, '0.8');
+
+    await user.click(within(primaryNav).getByRole('button', { name: '查回饋' }));
+    await user.click(screen.getByRole('button', { name: '日本實體' }));
+    const jpHighMiles = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(jpHighMiles[0]).toHaveTextContent('匯豐 旅人御璽卡');
+    expect(jpHighMiles[0]).toHaveTextContent('5.33%');
+    expect(jpHighMiles[0]).toHaveTextContent('15 元/哩');
+
+    unmount();
+
+    // 6. 切換方案卡片並排提示（CUBE / 台新 Richart / 玉山 Unicard）
+    render(
+      <App
+        storage={createPrepopulatedStorage([
+          'cathay-cube',
+          'taishin-richart',
+          'esun-unicard',
+        ])}
+        clock={clock}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
+    const planItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(planItems[0]).toHaveTextContent('台新 Richart 卡');
+    expect(planItems[0]).toHaveTextContent('需切換至『Pay 著刷』方案');
+    expect(planItems[1]).toHaveTextContent('國泰世華 CUBE 卡');
+    expect(planItems[1]).toHaveTextContent('需切換至『樂饗購』方案');
+    expect(planItems[2]).toHaveTextContent('玉山 Unicard');
+    expect(planItems[2]).toHaveTextContent('需切換至『簡單選』方案');
   });
 });

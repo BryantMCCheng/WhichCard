@@ -28,3 +28,11 @@ export function createFixedClock(isoDateOrDate: string | Date): Clock {
     },
   };
 }
+
+export function toIsoDate(source: Clock | Date = new Date()): string {
+  const date = source instanceof Date ? source : source.now();
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+  return date.toISOString().slice(0, 10);
+}

@@ -5,6 +5,7 @@ import { SAMPLE_WALLET, SEED_CARD_CATALOG } from '../data';
 import {
   createFixedClock,
   createMemoryStorage,
+  loadRuleOverrides,
   saveWalletState,
   type CardCatalog,
 } from '../domain';
@@ -1837,9 +1838,11 @@ describe('Top-level App UI Seam', () => {
       within(editor).getByLabelText('加碼規則 1 切換方案'),
       screen.getByRole('option', { name: '美食日' }),
     );
-    await user.selectOptions(
-      within(editor).getByLabelText('加碼規則 1 卡片資格'),
-      screen.getByRole('option', { name: '已登錄活動' }),
+    const bonusQualGroup = within(editor).getByRole('group', {
+      name: '加碼規則 1 卡片資格',
+    });
+    await user.click(
+      within(bonusQualGroup).getByRole('checkbox', { name: '已登錄活動' }),
     );
     await user.type(
       within(editor).getByLabelText('加碼規則 1 效期起日'),
@@ -2396,5 +2399,280 @@ describe('Top-level App UI Seam', () => {
     expect(planItems[1]).toHaveTextContent('需切換至『樂饗購』方案');
     expect(planItems[2]).toHaveTextContent('玉山 Unicard');
     expect(planItems[2]).toHaveTextContent('需切換至『簡單選』方案');
+  });
+
+  it('renames hsbc-travel-signature in CardEditor while preserving per_spend_unit miles rules', async () => {
+    const user = userEvent.setup();
+    const storage = createPrepopulatedStorage(['hsbc-travel-signature']);
+    const clock = createFixedClock('2026-08-01T12:00:00Z');
+
+    render(<App storage={storage} clock={clock} />);
+
+    const nav = screen.getByRole('navigation', { name: '主導覽' });
+    await user.click(within(nav).getByRole('button', { name: '我的卡包' }));
+
+    const row = within(screen.getByRole('list', { name: '卡片目錄列表' }))
+      .getByText('匯豐 旅人御璽卡')
+      .closest('li') as HTMLElement;
+    await user.click(within(row).getByRole('button', { name: '編輯規則' }));
+
+    const editor = screen.getByRole('form', { name: '覆寫內建卡片：匯豐 旅人御璽卡' });
+    const nameInput = within(editor).getByLabelText('卡名');
+    await user.clear(nameInput);
+    await user.type(nameInput, '我的旅人御璽卡');
+    await user.click(within(editor).getByRole('button', { name: '儲存規則覆寫' }));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await user.click(within(nav).getByRole('button', { name: '查回饋' }));
+    const domesticList = screen.getByRole('list', { name: '推薦刷卡組合前三名' });
+    expect(within(domesticList).getAllByRole('listitem')[0]).toHaveTextContent('我的旅人御璽卡');
+    expect(within(domesticList).getAllByRole('listitem')[0]).toHaveTextContent('18 元/哩');
+
+    await user.click(screen.getByRole('button', { name: '日本實體' }));
+    const jpList = screen.getByRole('list', { name: '推薦刷卡組合前三名' });
+    expect(within(jpList).getAllByRole('listitem')[0]).toHaveTextContent('我的旅人御璽卡');
+    expect(within(jpList).getAllByRole('listitem')[0]).toHaveTextContent('15 元/哩');
+  });
+
+  it('switches pricingMode in CardEditor without leaking stale ratePercent or spendPerUnitTwd', async () => {
+    const user = userEvent.setup();
+    const storage = createPrepopulatedStorage(['hsbc-travel-signature']);
+    const clock = createFixedClock('2026-08-01T12:00:00Z');
+
+    render(<App storage={storage} clock={clock} />);
+
+    const nav = screen.getByRole('navigation', { name: '主導覽' });
+    await user.click(within(nav).getByRole('button', { name: '我的卡包' }));
+
+    const row = within(screen.getByRole('list', { name: '卡片目錄列表' }))
+      .getByText('匯豐 旅人御璽卡')
+      .closest('li') as HTMLElement;
+    await user.click(within(row).getByRole('button', { name: '編輯規則' }));
+
+    const editor = screen.getByRole('form', { name: '覆寫內建卡片：匯豐 旅人御璽卡' });
+    // Switch domestic base from per_spend_unit to percentage
+    await user.selectOptions(
+      within(editor).getByLabelText('國內基本計價方式'),
+      'percentage',
+    );
+    const domesticRate = within(editor).getByLabelText('國內基本回饋 (%)');
+    await user.clear(domesticRate);
+    await user.type(domesticRate, '2.5');
+    await user.click(within(editor).getByRole('button', { name: '儲存規則覆寫' }));
+
+    const overrides = loadRuleOverrides(storage);
+    const savedDomestic = overrides['hsbc-travel-signature']?.card.rules.find(
+      (r) => r.regions?.includes('domestic'),
+    );
+    expect(savedDomestic?.pricingMode).toBe('percentage');
+    expect(savedDomestic?.ratePercent).toBe(2.5);
+    expect(savedDomestic?.spendPerUnitTwd).toBeUndefined();
+
+    // Switch domestic back to per_spend_unit and verify ratePercent is cleared
+    const updatedRow = within(screen.getByRole('list', { name: '卡片目錄列表' }))
+      .getByText('匯豐 旅人御璽卡')
+      .closest('li') as HTMLElement;
+    await user.click(within(updatedRow).getByRole('button', { name: '編輯規則' }));
+
+    const editor2 = screen.getByRole('form', { name: '覆寫內建卡片：匯豐 旅人御璽卡' });
+    await user.selectOptions(
+      within(editor2).getByLabelText('國內基本計價方式'),
+      'per_spend_unit',
+    );
+    const spendInput = within(editor2).getByLabelText('國內每單位消費金額 (元)');
+    await user.clear(spendInput);
+    await user.type(spendInput, '12');
+    await user.click(within(editor2).getByRole('button', { name: '儲存規則覆寫' }));
+
+    const overrides2 = loadRuleOverrides(storage);
+    const savedDomestic2 = overrides2['hsbc-travel-signature']?.card.rules.find(
+      (r) => r.regions?.includes('domestic'),
+    );
+    expect(savedDomestic2?.pricingMode).toBe('per_spend_unit');
+    expect(savedDomestic2?.spendPerUnitTwd).toBe(12);
+    expect(savedDomestic2?.ratePercent).toBeUndefined();
+  });
+
+  it('preserves ALL requiredQualificationIds when overriding sinopac-sport without changing qualifications', async () => {
+    const user = userEvent.setup();
+    const storage = createPrepopulatedStorage(['sinopac-sport']);
+    const clock = createFixedClock('2026-08-01T12:00:00Z');
+
+    render(<App storage={storage} clock={clock} />);
+
+    const nav = screen.getByRole('navigation', { name: '主導覽' });
+    await user.click(within(nav).getByRole('button', { name: '我的卡包' }));
+
+    const row = within(screen.getByRole('list', { name: '卡片目錄列表' }))
+      .getByText('永豐 SPORT 卡')
+      .closest('li') as HTMLElement;
+    await user.click(within(row).getByRole('button', { name: '編輯規則' }));
+
+    const editor = screen.getByRole('form', { name: '覆寫內建卡片：永豐 SPORT 卡' });
+    await user.click(within(editor).getByRole('button', { name: '儲存規則覆寫' }));
+
+    const overrides = loadRuleOverrides(storage);
+    const mobileRule = overrides['sinopac-sport']?.card.rules.find(
+      (r) => r.id === 'sport-mobile-pay',
+    );
+    expect(mobileRule?.requiredQualificationIds).toEqual([
+      'sport-autopay',
+      'sport-goal',
+    ]);
+
+    // Uncheck the 2nd qualification (sport-goal) in WalletView -> +3% mobile bonus must stop applying
+    const sportRow = within(screen.getByRole('list', { name: '卡片目錄列表' }))
+      .getByText('永豐 SPORT 卡')
+      .closest('li') as HTMLElement;
+    await user.click(
+      within(sportRow).getByRole('checkbox', {
+        name: /大咖 App 達成每月運動任務/,
+      }),
+    );
+
+    await user.click(within(nav).getByRole('button', { name: '查回饋' }));
+    const topItem = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem')[0];
+    // With sport-autopay ON and sport-goal OFF, only base 0.3% + autopay 0.7% = 1.0% (NOT 4.0%!)
+    expect(topItem).toHaveTextContent('1.0%');
+  });
+
+  it('clears excludedCategories and foreignTransactionFeePercent when unset in CardEditor', async () => {
+    const user = userEvent.setup();
+    const customCatalog: CardCatalog = {
+      version: 1,
+      updatedAt: '2026-06-01',
+      currencies: [
+        { id: 'cashback', name: '刷卡金', defaultTwdValue: 1, unitLabel: '元' },
+      ],
+      scenarios: [
+        {
+          id: 'domestic_utilities',
+          label: '水電繳費',
+          category: 'utilities',
+          region: 'domestic',
+          channel: 'online',
+        },
+        {
+          id: 'foreign_in_person',
+          label: '日本實體',
+          category: 'general',
+          region: 'foreign',
+          channel: 'in_person',
+        },
+      ],
+      cards: [
+        {
+          id: 'fee-excl-card',
+          name: '測試排除卡',
+          issuer: '測試銀行',
+          version: 1,
+          verifiedAt: '2026-06-01',
+          supportedPaymentMethods: ['physical_card', 'online_card'],
+          foreignTransactionFeePercent: 3,
+          rules: [
+            {
+              id: 'fee-excl-dom',
+              label: '國內基本回饋',
+              layer: 'base',
+              regions: ['domestic'],
+              ratePercent: 2,
+              currencyId: 'cashback',
+              excludedCategories: ['utilities'],
+            },
+            {
+              id: 'fee-excl-for',
+              label: '海外基本回饋',
+              layer: 'base',
+              regions: ['foreign'],
+              ratePercent: 3,
+              currencyId: 'cashback',
+            },
+          ],
+        },
+      ],
+    };
+
+    const storage = createPrepopulatedStorage(['fee-excl-card']);
+    const clock = createFixedClock('2026-06-15T12:00:00Z');
+    render(<App storage={storage} clock={clock} catalog={customCatalog} />);
+
+    const nav = screen.getByRole('navigation', { name: '主導覽' });
+    await user.click(within(nav).getByRole('button', { name: '我的卡包' }));
+    const row = within(screen.getByRole('list', { name: '卡片目錄列表' }))
+      .getByText('測試排除卡')
+      .closest('li') as HTMLElement;
+    await user.click(within(row).getByRole('button', { name: '編輯規則' }));
+
+    const editor = screen.getByRole('form', { name: '覆寫內建卡片：測試排除卡' });
+    await user.click(
+      within(editor).getByRole('button', { name: /進階設定/ }),
+    );
+    await user.clear(within(editor).getByLabelText('國外交易手續費 (%)'));
+    const exclusionGroup = within(editor).getByRole('group', {
+      name: /非一般消費排除/,
+    });
+    await user.click(within(exclusionGroup).getByRole('checkbox', { name: '水電繳費' }));
+    await user.click(within(editor).getByRole('button', { name: '儲存規則覆寫' }));
+
+    const overrides = loadRuleOverrides(storage);
+    const savedCard = overrides['fee-excl-card']?.card;
+    expect(savedCard?.foreignTransactionFeePercent).toBeUndefined();
+    const savedDom = savedCard?.rules.find((r) => r.regions?.includes('domestic'));
+    expect(savedDom?.excludedCategories).toBeUndefined();
+
+    await user.click(within(nav).getByRole('button', { name: '查回饋' }));
+    await user.click(screen.getByRole('button', { name: '水電繳費' }));
+    expect(
+      within(screen.getByRole('list', { name: '推薦刷卡組合前三名' })).getAllByRole('listitem')[0],
+    ).toHaveTextContent('2.0%');
+
+    await user.click(screen.getByRole('button', { name: '日本實體' }));
+    expect(
+      within(screen.getByRole('list', { name: '推薦刷卡組合前三名' })).getAllByRole('listitem')[0],
+    ).toHaveTextContent('另收 1.5% 國外交易手續費');
+  });
+
+  it('shows estimatedRewardTwd on unownedBestCombo and qualificationCardCount in backup preview dialog', async () => {
+    const user = userEvent.setup();
+    const storage = createPrepopulatedStorage(['ctbc-linepay']);
+    const clock = createFixedClock('2026-08-01T12:00:00Z');
+
+    render(<App storage={storage} clock={clock} />);
+
+    // Enter spend amount and toggle unownedBestCombo
+    const spendInput = screen.getByLabelText('消費金額（選填）');
+    await user.type(spendInput, '1000');
+    await user.click(
+      screen.getByRole('switch', { name: '也看看未持有卡片的目錄最佳解' }),
+    );
+    const unownedSection = screen.getByRole('region', {
+      name: '未持有卡片目錄最佳解',
+    });
+    expect(unownedSection).toHaveTextContent(/NT\$\d+/);
+
+    // Verify SettingsView backup preview includes qualificationCardCount
+    const nav = screen.getByRole('navigation', { name: '主導覽' });
+    await user.click(within(nav).getByRole('button', { name: '設定' }));
+
+    const backupJson = JSON.stringify({
+      version: 1,
+      exportedAt: '2026-08-01T00:00:00.000Z',
+      wallet: { cardIds: ['ctbc-linepay'], initialized: true },
+      cardQualifications: { 'sinopac-sport': ['sport-autopay'] },
+      ruleOverrides: {},
+      customCards: [],
+      valuations: {},
+    });
+    const file = new File([backupJson], 'backup.json', {
+      type: 'application/json',
+    });
+    await user.upload(screen.getByLabelText('匯入備份'), file);
+
+    const dialog = await screen.findByRole('dialog', { name: '確認匯入備份' });
+    expect(dialog).toHaveTextContent('含資格設定卡數');
+    expect(dialog).toHaveTextContent('1 張');
   });
 });

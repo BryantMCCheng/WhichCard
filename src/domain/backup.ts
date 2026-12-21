@@ -21,7 +21,11 @@ import {
   loadCurrencyValuations,
   saveCurrencyValuations,
 } from './valuations';
-import { loadWalletState, saveWalletState } from './walletState';
+import {
+  deduplicateCardIds,
+  loadWalletState,
+  saveWalletState,
+} from './walletState';
 
 export const BACKUP_FORMAT_VERSION = 1;
 
@@ -209,14 +213,7 @@ export function parseAndValidateBackup(jsonString: string): BackupParseResult {
     return { ok: false, error: '備份檔案的卡包初始化狀態格式錯誤' };
   }
 
-  const seenCardIds = new Set<string>();
-  const cardIds: string[] = [];
-  for (const id of raw.wallet.cardIds as string[]) {
-    if (!seenCardIds.has(id)) {
-      seenCardIds.add(id);
-      cardIds.push(id);
-    }
-  }
+  const cardIds = deduplicateCardIds(raw.wallet.cardIds);
 
   if (!isPlainObject(raw.cardQualifications)) {
     return { ok: false, error: '備份檔案的卡片資格資料格式錯誤' };

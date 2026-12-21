@@ -403,6 +403,12 @@ export function SettingsView({
                 </dd>
               </div>
               <div className="col-span-2 space-y-0.5 border-t border-slate-100 pt-2 dark:border-slate-800">
+                <dt className="text-slate-500 dark:text-slate-400">含資格設定卡數</dt>
+                <dd className="font-mono text-sm font-bold tabular-nums text-slate-950 dark:text-white">
+                  {pendingImport.summary.qualificationCardCount} 張
+                </dd>
+              </div>
+              <div className="col-span-2 space-y-0.5 border-t border-slate-100 pt-2 dark:border-slate-800">
                 <dt className="text-slate-500 dark:text-slate-400">匯出時間</dt>
                 <dd className="font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                   {pendingImport.summary.exportedAt}

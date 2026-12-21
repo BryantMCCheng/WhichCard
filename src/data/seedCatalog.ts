@@ -674,9 +674,9 @@ export const SEED_CARD_CATALOG: CardCatalog = {
         'jkopay',
       ],
       switchablePlans: [
-        { id: 'unicard-simple', name: '簡單選', description: '百大特店 +2%（共 3%，上限 1,000 點／月）' },
-        { id: 'unicard-any', name: '任意選', description: '自選特店 +2.5%（共 3.5%，上限 1,000 點／月）' },
-        { id: 'unicard-up', name: 'UP選', description: '百大特店 +3.5%（共 4.5%，上限 5,000 點／月）' },
+        { id: 'unicard-simple', name: '簡單選', description: '百大精選商家 +2%（共 3%，上限 1,000 點／月）' },
+        { id: 'unicard-any', name: '任意選', description: '自選精選商家 +2.5%（共 3.5%，上限 1,000 點／月）' },
+        { id: 'unicard-up', name: 'UP選', description: '百大精選商家 +3.5%（共 4.5%，上限 5,000 點／月）' },
       ],
       qualifications: [
         {
@@ -686,7 +686,7 @@ export const SEED_CARD_CATALOG: CardCatalog = {
         },
         {
           id: 'unicard-any-selected',
-          label: '已設定任意選指定特店（+2.5%）',
+          label: '已設定任意選指定精選商家（+2.5%）',
         },
         {
           id: 'unicard-up-sub',
@@ -714,7 +714,7 @@ export const SEED_CARD_CATALOG: CardCatalog = {
         },
         {
           id: 'unicard-simple-cat',
-          label: '簡單選百大特店 +2%',
+          label: '簡單選百大精選商家 +2%',
           layer: 'bonus',
           bonusMode: 'additive',
           exclusiveGroup: 'unicard-plan',
@@ -768,7 +768,7 @@ export const SEED_CARD_CATALOG: CardCatalog = {
         },
         {
           id: 'unicard-any-cat',
-          label: '任意選指定特店 +2.5%',
+          label: '任意選指定精選商家 +2.5%',
           layer: 'bonus',
           bonusMode: 'additive',
           exclusiveGroup: 'unicard-plan',
@@ -782,7 +782,7 @@ export const SEED_CARD_CATALOG: CardCatalog = {
         },
         {
           id: 'unicard-up-cat',
-          label: 'UP選百大特店 +3.5%',
+          label: 'UP選百大精選商家 +3.5%',
           layer: 'bonus',
           bonusMode: 'additive',
           exclusiveGroup: 'unicard-plan',

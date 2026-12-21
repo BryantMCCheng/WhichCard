@@ -14,6 +14,7 @@ import {
   resolveCardQualifications,
   searchCardCatalog,
   summarizeCardRuleValidity,
+  toIsoDate,
   type CardCatalog,
   type CardCatalogStatus,
   type CardDefinition,
@@ -92,7 +93,7 @@ export function WalletView({
     card?: CardDefinition;
   } | null>(null);
 
-  const todayIso = useMemo(() => clock.now().toISOString().slice(0, 10), [clock]);
+  const todayIso = useMemo(() => toIsoDate(clock), [clock]);
 
   const walletIdSet = useMemo(() => new Set(walletCardIds), [walletCardIds]);
   const ownedCount = useMemo(

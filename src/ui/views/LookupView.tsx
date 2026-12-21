@@ -12,11 +12,11 @@ import {
 } from 'lucide-react';
 import { useMemo, useState, type KeyboardEvent } from 'react';
 import {
+  CAP_PERIOD_LABELS,
   PAYMENT_METHOD_LABELS,
   SPEND_CATEGORY_LABELS,
   getChannelPaymentMethods,
   searchScenarios,
-  type CapPeriod,
   type CardCatalog,
   type GeneralSpendExclusion,
   type MerchantPaymentAcceptance,
@@ -44,14 +44,6 @@ export interface LookupViewProps {
   onOpenWallet?: () => void;
   onLoadSampleWallet?: () => void;
 }
-
-const CAP_PERIOD_LABELS: Record<CapPeriod, string> = {
-  per_transaction: '單筆',
-  monthly: '每月',
-  quarterly: '每季',
-  yearly: '每年',
-  campaign: '活動',
-};
 
 function formatRatePercent(rate: number): string {
   if (Math.abs(rate * 10 - Math.round(rate * 10)) < 1e-6) {
@@ -992,12 +984,39 @@ export function LookupView({
                 </div>
 
                 <div className="shrink-0 text-right">
-                  <div className="font-mono text-2xl font-bold tracking-tight tabular-nums text-slate-800 dark:text-slate-200">
-                    {formatRatePercent(unownedBestCombo.effectiveReturnRate)}
-                  </div>
-                  <div className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-                    折合等值回饋率
-                  </div>
+                  {unownedBestCombo.estimatedRewardTwd !== undefined ? (
+                    <>
+                      <div className="font-mono text-2xl font-bold tracking-tight tabular-nums text-slate-800 dark:text-slate-200">
+                        NT${formatTwdNumber(unownedBestCombo.estimatedRewardTwd)}
+                      </div>
+                      {formatEstimatedUnitsSummary(unownedBestCombo) && (
+                        <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-slate-700 dark:text-slate-300">
+                          約 {formatEstimatedUnitsSummary(unownedBestCombo)}
+                        </div>
+                      )}
+                      <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-slate-600 dark:text-slate-300">
+                        實得 {formatRatePercent(unownedBestCombo.effectiveReturnRate)}
+                        {unownedBestCombo.effectiveReturnRate !==
+                          unownedBestCombo.headlineReturnRate && (
+                          <span className="ml-1 font-normal text-slate-500 dark:text-slate-400">
+                            （原 {formatRatePercent(unownedBestCombo.headlineReturnRate)}）
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        預估台幣回饋
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="font-mono text-2xl font-bold tracking-tight tabular-nums text-slate-800 dark:text-slate-200">
+                        {formatRatePercent(unownedBestCombo.effectiveReturnRate)}
+                      </div>
+                      <div className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                        折合等值回饋率
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
                 );

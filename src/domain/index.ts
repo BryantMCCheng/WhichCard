@@ -11,14 +11,15 @@ export type {
   BackupPayload,
   BackupPreviewSummary,
 } from './backup';
-export { evaluateRewards } from './evaluateRewards';
+export { evaluateRewards, resolvePricingMode } from './evaluateRewards';
 export {
+  CHANNEL_PAYMENT_METHODS,
   getChannelPaymentMethods,
   getQuickShortcuts,
   merchantToScenario,
   searchScenarios,
 } from './scenarios';
-export { createFixedClock, createMemoryStorage } from './adapters';
+export { createFixedClock, createMemoryStorage, toIsoDate } from './adapters';
 export {
   CUSTOM_CARDS_STORAGE_KEY,
   RULE_OVERRIDES_STORAGE_KEY,
@@ -49,6 +50,7 @@ export {
   VALUATIONS_STORAGE_KEY,
 } from './valuations';
 export {
+  deduplicateCardIds,
   loadWalletState,
   resolveSampleWallet,
   saveWalletState,
@@ -57,7 +59,11 @@ export {
   toggleCardInWallet,
   WALLET_STORAGE_KEY,
 } from './walletState';
-export { PAYMENT_METHOD_LABELS, SPEND_CATEGORY_LABELS } from './types';
+export {
+  CAP_PERIOD_LABELS,
+  PAYMENT_METHOD_LABELS,
+  SPEND_CATEGORY_LABELS,
+} from './types';
 export type {
   AlternativePaymentCombo,
   BonusMode,

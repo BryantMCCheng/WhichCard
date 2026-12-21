@@ -1,3 +1,5 @@
+import { toIsoDate } from './adapters';
+import { resolvePricingMode } from './evaluateRewards';
 import type {
   CardCatalog,
   CardCatalogStatus,
@@ -114,11 +116,6 @@ export function saveRuleOverrides(
   storage.setItem(RULE_OVERRIDES_STORAGE_KEY, JSON.stringify(overrides));
 }
 
-function toIsoDate(clock?: Clock): string {
-  const date = clock ? clock.now() : new Date();
-  return date.toISOString().slice(0, 10);
-}
-
 export function upsertRuleOverride(
   overrides: RuleOverrideMap,
   builtInCard: CardDefinition,
@@ -184,11 +181,7 @@ export function validateCardDefinition(
       errors.push(`${displayLabel}的回饋規則名稱不得為空`);
     }
 
-    const isPerSpendUnit =
-      rule.pricingMode === 'per_spend_unit' ||
-      (rule.pricingMode === undefined &&
-        rule.spendPerUnitTwd !== undefined &&
-        (rule.ratePercent === undefined || rule.ratePercent === 0));
+    const isPerSpendUnit = resolvePricingMode(rule) === 'per_spend_unit';
 
     if (isPerSpendUnit) {
       if (

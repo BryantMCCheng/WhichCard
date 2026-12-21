@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SAMPLE_WALLET, SEED_CARD_CATALOG } from '../data';
 import {
   BACKUP_FORMAT_VERSION,
+  CAP_PERIOD_LABELS,
   CARD_QUALIFICATIONS_STORAGE_KEY,
   CUSTOM_CARDS_STORAGE_KEY,
   RULE_OVERRIDES_STORAGE_KEY,
@@ -9,6 +10,7 @@ import {
   createBackupPayload,
   createFixedClock,
   createMemoryStorage,
+  deduplicateCardIds,
   deleteCustomCard,
   evaluateRewards,
   getQuickShortcuts,
@@ -23,6 +25,7 @@ import {
   resolveCardQualifications,
   resolveCurrencyValuations,
   resolveEffectiveCatalog,
+  resolvePricingMode,
   resolveSampleWallet,
   saveCardQualifications,
   saveCurrencyValuations,
@@ -34,6 +37,7 @@ import {
   serializeBackup,
   setCurrencyValuation,
   summarizeCardRuleValidity,
+  toIsoDate,
   toggleCardInWallet,
   toggleCardQualification,
   upsertCustomCard,
@@ -4297,6 +4301,49 @@ describe('Core Domain Seam: Taiwan Flagship Catalog & Checkout Regressions (#11)
       cardId: 'hsbc-travel-signature',
       effectiveReturnRate: 5.3333,
     });
+  });
+
+  it('uses Glossary-aligned CAP_PERIOD_LABELS and avoids 特店 in seedCatalog', () => {
+    expect(CAP_PERIOD_LABELS).toEqual({
+      per_transaction: '單筆',
+      monthly: '每月',
+      quarterly: '每季',
+      yearly: '每年',
+      campaign: '指定效期',
+    });
+
+    const serializedSeed = JSON.stringify(SEED_CARD_CATALOG);
+    expect(serializedSeed).not.toContain('特店');
+    expect(serializedSeed).not.toContain('活動期');
+  });
+
+  it('exports shared resolvePricingMode, deduplicateCardIds, and toIsoDate helpers', () => {
+    expect(
+      resolvePricingMode({
+        id: 'm1',
+        label: '每 18 元 1 哩',
+        layer: 'base',
+        spendPerUnitTwd: 18,
+        currencyId: 'miles',
+      }),
+    ).toBe('per_spend_unit');
+    expect(
+      resolvePricingMode({
+        id: 'p1',
+        label: '一般 2%',
+        layer: 'base',
+        ratePercent: 2,
+        currencyId: 'cashback',
+      }),
+    ).toBe('percentage');
+
+    expect(deduplicateCardIds(['a', 'b', 'a', '', 123, 'c', 'b'])).toEqual([
+      'a',
+      'b',
+      'c',
+    ]);
+    expect(toIsoDate(createFixedClock('2026-08-15T23:59:59Z'))).toBe('2026-08-15');
+    expect(toIsoDate(new Date('invalid'))).toBe('');
   });
 });
 

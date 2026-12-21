@@ -1,4 +1,6 @@
+import { toIsoDate } from './adapters';
 import { resolveCardQualifications } from './qualifications';
+import { CHANNEL_PAYMENT_METHODS } from './scenarios';
 import type {
   AlternativePaymentCombo,
   CardDefinition,
@@ -29,16 +31,6 @@ const DEFAULT_FOREIGN_FEE_WAIVED_PAYMENT_METHODS: readonly PaymentMethod[] = [
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-const PAYMENT_METHOD_CHANNELS: Record<PaymentMethod, readonly SpendChannel[]> = {
-  physical_card: ['in_person'],
-  online_card: ['online'],
-  apple_pay: ['in_person', 'online'],
-  google_pay: ['in_person', 'online'],
-  line_pay: ['in_person', 'online'],
-  jkopay: ['in_person', 'online'],
-  pxpay: ['in_person'],
-};
-
 const PHYSICAL_TERMINAL_PAYMENT_METHODS: ReadonlySet<PaymentMethod> = new Set([
   'physical_card',
   'apple_pay',
@@ -57,13 +49,6 @@ function roundUnits(units: number): number {
   return Math.round(units * 100) / 100;
 }
 
-function toUtcDateString(date: Date): string {
-  if (Number.isNaN(date.getTime())) {
-    return '';
-  }
-  return date.toISOString().slice(0, 10);
-}
-
 function isRuleExpired(rule: RewardRule, currentIsoDate: string): boolean {
   const validTo = rule.validity?.validTo;
   if (!validTo || !currentIsoDate) {
@@ -76,7 +61,7 @@ function isRuleExpired(rule: RewardRule, currentIsoDate: string): boolean {
   if (Number.isNaN(parsed.getTime())) {
     return false;
   }
-  return currentIsoDate > parsed.toISOString().slice(0, 10);
+  return currentIsoDate > toIsoDate(parsed);
 }
 
 function getRulePlanId(rule: RewardRule): string | undefined {
@@ -97,7 +82,7 @@ function getCardSwitchablePlans(card: CardDefinition): SwitchablePlan[] {
   return Array.from(planMap.values());
 }
 
-function resolvePricingMode(rule: RewardRule): RewardPricingMode {
+export function resolvePricingMode(rule: RewardRule): RewardPricingMode {
   if (rule.pricingMode) {
     return rule.pricingMode;
   }
@@ -200,7 +185,7 @@ function isPaymentMethodCompatible(
   paymentMethod: PaymentMethod,
   channel: SpendChannel,
 ): boolean {
-  return PAYMENT_METHOD_CHANNELS[paymentMethod].includes(channel);
+  return CHANNEL_PAYMENT_METHODS[channel].includes(paymentMethod);
 }
 
 function isAcceptedByMerchant(
@@ -1110,7 +1095,7 @@ export function evaluateRewards(
     : scenario;
 
   const walletIdSet = new Set(wallet.cardIds);
-  const currentIsoDate = toUtcDateString(clock ? clock.now() : new Date());
+  const currentIsoDate = toIsoDate(clock);
   const currencyMap = new Map<string, RewardCurrency>(
     catalog.currencies.map((currency) => [currency.id, currency]),
   );

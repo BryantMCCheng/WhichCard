@@ -10,7 +10,7 @@ import type {
   SpendRegion,
 } from './types';
 
-const CHANNEL_PAYMENT_METHODS: Record<SpendChannel, readonly PaymentMethod[]> = {
+export const CHANNEL_PAYMENT_METHODS: Record<SpendChannel, readonly PaymentMethod[]> = {
   in_person: [
     'physical_card',
     'apple_pay',

@@ -1,3 +1,4 @@
+import { toIsoDate } from './adapters';
 import type {
   CardCatalog,
   CardDefinition,
@@ -16,7 +17,7 @@ interface PersistedWalletPayload {
   initialized: boolean;
 }
 
-function deduplicateCardIds(ids: unknown): string[] {
+export function deduplicateCardIds(ids: unknown): string[] {
   if (!Array.isArray(ids)) {
     return [];
   }
@@ -130,10 +131,6 @@ export function searchCardCatalog(
   });
 }
 
-function toIsoDateString(clock: Clock): string {
-  return clock.now().toISOString().slice(0, 10);
-}
-
 export function summarizeCardRuleValidity(
   card: CardDefinition,
   clock?: Clock,
@@ -157,7 +154,7 @@ export function summarizeCardRuleValidity(
   const earliestValidTo = endDates[0];
   const latestValidTo = endDates[endDates.length - 1];
 
-  const todayIso = clock ? toIsoDateString(clock) : undefined;
+  const todayIso = clock ? toIsoDate(clock) : undefined;
   const hasExpiredRule = Boolean(
     todayIso && endDates.some((endDate) => endDate < todayIso),
   );

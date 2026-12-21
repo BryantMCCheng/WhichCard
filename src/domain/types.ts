@@ -141,6 +141,14 @@ export type CapPeriod =
   | 'yearly'
   | 'campaign';
 
+export const CAP_PERIOD_LABELS: Record<CapPeriod, string> = {
+  per_transaction: '單筆',
+  monthly: '每月',
+  quarterly: '每季',
+  yearly: '每年',
+  campaign: '指定效期',
+};
+
 export interface RewardCap {
   amount: number;
   period?: CapPeriod;

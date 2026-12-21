@@ -1,8 +1,10 @@
 import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import {
+  CAP_PERIOD_LABELS,
   PAYMENT_METHOD_LABELS,
   SPEND_CATEGORY_LABELS,
+  resolvePricingMode,
   validateCardDefinition,
   type BonusMode,
   type CapPeriod,
@@ -10,6 +12,7 @@ import {
   type CardDefinition,
   type CardQualification,
   type PaymentMethod,
+  type RewardPricingMode,
   type RewardRule,
   type SpendCategory,
   type SwitchablePlan,
@@ -45,14 +48,6 @@ const DEFAULT_CUSTOM_PAYMENT_METHODS: PaymentMethod[] = [
   'jkopay',
 ];
 
-const CAP_PERIOD_LABELS: Record<CapPeriod, string> = {
-  per_transaction: '每筆',
-  monthly: '每月',
-  quarterly: '每季',
-  yearly: '每年',
-  campaign: '活動期間',
-};
-
 const EXCLUSION_CATEGORY_OPTIONS: readonly SpendCategory[] = [
   'utilities',
   'supermarket',
@@ -63,7 +58,9 @@ interface BonusDraft {
   key: string;
   id: string;
   label: string;
+  pricingMode: RewardPricingMode;
   ratePercent: string;
+  spendPerUnitTwd: string;
   bonusMode: BonusMode;
   currencyId: string;
   category: SpendCategory | '';
@@ -72,7 +69,7 @@ interface BonusDraft {
   capPeriod: CapPeriod;
   minSpendTwd: string;
   switchablePlanId: string;
-  requiredQualificationId: string;
+  requiredQualificationIds: string[];
   appliesToExcludedSpend: boolean;
   validFrom: string;
   validTo: string;
@@ -109,11 +106,15 @@ function findInitialBaseRules(card?: CardDefinition): {
 }
 
 function toBonusDraft(rule: RewardRule, defaultCurrencyId: string): BonusDraft {
+  const pricingMode = resolvePricingMode(rule);
   return {
     key: rule.id || makeKey('bonus'),
     id: rule.id,
     label: rule.label,
-    ratePercent: String(rule.ratePercent),
+    pricingMode,
+    ratePercent: rule.ratePercent !== undefined ? String(rule.ratePercent) : '',
+    spendPerUnitTwd:
+      rule.spendPerUnitTwd !== undefined ? String(rule.spendPerUnitTwd) : '',
     bonusMode: rule.bonusMode ?? 'additive',
     currencyId: rule.currencyId || defaultCurrencyId,
     category: rule.categories?.[0] ?? '',
@@ -122,7 +123,9 @@ function toBonusDraft(rule: RewardRule, defaultCurrencyId: string): BonusDraft {
     capPeriod: rule.rewardCap?.period ?? 'monthly',
     minSpendTwd: rule.minSpendTwd !== undefined ? String(rule.minSpendTwd) : '',
     switchablePlanId: rule.planId ?? rule.switchablePlanId ?? '',
-    requiredQualificationId: rule.requiredQualificationIds?.[0] ?? '',
+    requiredQualificationIds: rule.requiredQualificationIds
+      ? [...rule.requiredQualificationIds]
+      : [],
     appliesToExcludedSpend: Boolean(rule.appliesToExcludedSpend),
     validFrom: rule.validity?.validFrom ?? '',
     validTo: rule.validity?.validTo ?? '',
@@ -148,15 +151,39 @@ export function CardEditor({
       initialBases.foreignBase?.currencyId ??
       defaultCurrencyId,
   );
+  const [domesticPricingMode, setDomesticPricingMode] = useState<RewardPricingMode>(
+    initialBases.domesticBase
+      ? resolvePricingMode(initialBases.domesticBase)
+      : 'percentage',
+  );
   const [domesticRate, setDomesticRate] = useState(
     initialBases.domesticBase
-      ? String(initialBases.domesticBase.ratePercent)
+      ? initialBases.domesticBase.ratePercent !== undefined
+        ? String(initialBases.domesticBase.ratePercent)
+        : ''
       : '1',
+  );
+  const [domesticSpendPerUnit, setDomesticSpendPerUnit] = useState(
+    initialBases.domesticBase?.spendPerUnitTwd !== undefined
+      ? String(initialBases.domesticBase.spendPerUnitTwd)
+      : '',
+  );
+  const [foreignPricingMode, setForeignPricingMode] = useState<RewardPricingMode>(
+    initialBases.foreignBase
+      ? resolvePricingMode(initialBases.foreignBase)
+      : 'percentage',
   );
   const [foreignRate, setForeignRate] = useState(
     initialBases.foreignBase
-      ? String(initialBases.foreignBase.ratePercent)
+      ? initialBases.foreignBase.ratePercent !== undefined
+        ? String(initialBases.foreignBase.ratePercent)
+        : ''
       : '2',
+  );
+  const [foreignSpendPerUnit, setForeignSpendPerUnit] = useState(
+    initialBases.foreignBase?.spendPerUnitTwd !== undefined
+      ? String(initialBases.foreignBase.spendPerUnitTwd)
+      : '',
   );
   const [supportedPaymentMethods, setSupportedPaymentMethods] = useState<
     PaymentMethod[]
@@ -221,7 +248,9 @@ export function CardEditor({
         key: newId,
         id: newId,
         label: '',
+        pricingMode: 'percentage',
         ratePercent: '0',
+        spendPerUnitTwd: '',
         bonusMode: 'additive',
         currencyId,
         category: '',
@@ -230,7 +259,7 @@ export function CardEditor({
         capPeriod: 'monthly',
         minSpendTwd: '',
         switchablePlanId: '',
-        requiredQualificationId: '',
+        requiredQualificationIds: [],
         appliesToExcludedSpend: false,
         validFrom: '',
         validTo: '',
@@ -249,6 +278,21 @@ export function CardEditor({
 
   const handleRemoveBonus = (key: string) => {
     setBonusRules((prev) => prev.filter((rule) => rule.key !== key));
+  };
+
+  const handleToggleBonusQualification = (key: string, qualId: string) => {
+    setBonusRules((prev) =>
+      prev.map((rule) => {
+        if (rule.key !== key) return rule;
+        const exists = rule.requiredQualificationIds.includes(qualId);
+        return {
+          ...rule,
+          requiredQualificationIds: exists
+            ? rule.requiredQualificationIds.filter((id) => id !== qualId)
+            : [...rule.requiredQualificationIds, qualId],
+        };
+      }),
+    );
   };
 
   const handleAddPlan = () => {
@@ -274,9 +318,37 @@ export function CardEditor({
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    const parsedDomestic = parseNumberField(domesticRate, 0);
-    const parsedForeign = parseNumberField(foreignRate, 0);
+    const parsedDomesticRate = parseNumberField(domesticRate, 0);
+    const parsedDomesticSpend = parseNumberField(domesticSpendPerUnit, 0);
+    const parsedForeignRate = parseNumberField(foreignRate, 0);
+    const parsedForeignSpend = parseNumberField(foreignSpendPerUnit, 0);
     const cardId = initialCard?.id ?? makeKey('custom-card');
+
+    const domesticPricingFields =
+      domesticPricingMode === 'per_spend_unit'
+        ? {
+            pricingMode: 'per_spend_unit' as const,
+            ratePercent: undefined,
+            spendPerUnitTwd: parsedDomesticSpend,
+          }
+        : {
+            pricingMode: 'percentage' as const,
+            ratePercent: parsedDomesticRate,
+            spendPerUnitTwd: undefined,
+          };
+
+    const foreignPricingFields =
+      foreignPricingMode === 'per_spend_unit'
+        ? {
+            pricingMode: 'per_spend_unit' as const,
+            ratePercent: undefined,
+            spendPerUnitTwd: parsedForeignSpend,
+          }
+        : {
+            pricingMode: 'percentage' as const,
+            ratePercent: parsedForeignRate,
+            spendPerUnitTwd: undefined,
+          };
 
     const rules: RewardRule[] = [];
     const baseExclusions =
@@ -286,14 +358,17 @@ export function CardEditor({
       initialBases.domesticBase &&
       initialBases.foreignBase &&
       initialBases.domesticBase.id === initialBases.foreignBase.id &&
-      parsedDomestic === parsedForeign;
+      domesticPricingMode === foreignPricingMode &&
+      (domesticPricingMode === 'per_spend_unit'
+        ? parsedDomesticSpend === parsedForeignSpend
+        : parsedDomesticRate === parsedForeignRate);
 
     if (sameBaseRule && initialBases.domesticBase) {
       rules.push({
         ...initialBases.domesticBase,
-        ratePercent: parsedDomestic,
+        ...domesticPricingFields,
         currencyId,
-        ...(baseExclusions ? { excludedCategories: baseExclusions } : {}),
+        excludedCategories: baseExclusions,
       });
     } else {
       rules.push({
@@ -303,9 +378,9 @@ export function CardEditor({
           layer: 'base' as const,
         }),
         regions: ['domestic'],
-        ratePercent: parsedDomestic,
+        ...domesticPricingFields,
         currencyId,
-        ...(baseExclusions ? { excludedCategories: baseExclusions } : {}),
+        excludedCategories: baseExclusions,
       });
       rules.push({
         ...(initialBases.foreignBase ?? {
@@ -320,7 +395,7 @@ export function CardEditor({
             ? `${cardId}-base-foreign`
             : (initialBases.foreignBase?.id ?? `${cardId}-base-foreign`),
         regions: ['foreign'],
-        ratePercent: parsedForeign,
+        ...foreignPricingFields,
         currencyId,
       });
     }
@@ -364,7 +439,15 @@ export function CardEditor({
         label: draft.label,
         layer: 'bonus',
         bonusMode: draft.bonusMode,
-        ratePercent: parseNumberField(draft.ratePercent, 0),
+        pricingMode: draft.pricingMode,
+        ratePercent:
+          draft.pricingMode === 'percentage'
+            ? parseNumberField(draft.ratePercent, 0)
+            : undefined,
+        spendPerUnitTwd:
+          draft.pricingMode === 'per_spend_unit'
+            ? parseNumberField(draft.spendPerUnitTwd, 0)
+            : undefined,
         currencyId: draft.currencyId || currencyId,
         categories: categoryList,
         paymentMethods: paymentMethodList,
@@ -374,11 +457,12 @@ export function CardEditor({
             : undefined,
         minSpendTwd:
           minSpendTrimmed !== '' ? Number(minSpendTrimmed) : undefined,
-        switchablePlanId: draft.switchablePlanId || undefined,
+        switchablePlanId: undefined,
         planId: draft.switchablePlanId || undefined,
-        requiredQualificationIds: draft.requiredQualificationId
-          ? [draft.requiredQualificationId]
-          : undefined,
+        requiredQualificationIds:
+          draft.requiredQualificationIds.length > 0
+            ? [...draft.requiredQualificationIds]
+            : undefined,
         appliesToExcludedSpend: draft.appliesToExcludedSpend || undefined,
         validity: hasValidity
           ? {
@@ -409,9 +493,8 @@ export function CardEditor({
       ...(cleanedQualifications.length > 0
         ? { qualifications: cleanedQualifications }
         : { qualifications: undefined }),
-      ...(trimmedFee !== ''
-        ? { foreignTransactionFeePercent: Number(trimmedFee) }
-        : {}),
+      foreignTransactionFeePercent:
+        trimmedFee !== '' ? Number(trimmedFee) : undefined,
       rules,
     };
 
@@ -486,32 +569,100 @@ export function CardEditor({
         </label>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <label className="space-y-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
-          <span>國內基本回饋 (%)</span>
-          <input
-            type="number"
-            step="0.1"
-            aria-label="國內基本回饋 (%)"
-            value={domesticRate}
-            onChange={(e) => setDomesticRate(e.target.value)}
-            className="min-h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-sm font-normal tabular-nums text-slate-950 focus:border-emerald-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:border-emerald-400"
-          />
-        </label>
+      <div className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-700 dark:bg-slate-800/40">
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <span>國內計價方式</span>
+                <select
+                  aria-label="國內基本計價方式"
+                  value={domesticPricingMode}
+                  onChange={(e) =>
+                    setDomesticPricingMode(e.target.value as RewardPricingMode)
+                  }
+                  className="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-normal text-slate-950 focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:border-emerald-400"
+                >
+                  <option value="percentage">百分比 %</option>
+                  <option value="per_spend_unit">每 N 元 1 哩／點</option>
+                </select>
+              </label>
 
-        <label className="space-y-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
-          <span>海外基本回饋 (%)</span>
-          <input
-            type="number"
-            step="0.1"
-            aria-label="海外基本回饋 (%)"
-            value={foreignRate}
-            onChange={(e) => setForeignRate(e.target.value)}
-            className="min-h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-sm font-normal tabular-nums text-slate-950 focus:border-emerald-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:border-emerald-400"
-          />
-        </label>
+              {domesticPricingMode === 'per_spend_unit' ? (
+                <label className="space-y-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <span>國內每 N 元 1 單位</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    aria-label="國內每單位消費金額 (元)"
+                    value={domesticSpendPerUnit}
+                    onChange={(e) => setDomesticSpendPerUnit(e.target.value)}
+                    className="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm font-normal tabular-nums text-slate-950 focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:border-emerald-400"
+                  />
+                </label>
+              ) : (
+                <label className="space-y-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <span>國內基本回饋 (%)</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    aria-label="國內基本回饋 (%)"
+                    value={domesticRate}
+                    onChange={(e) => setDomesticRate(e.target.value)}
+                    className="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm font-normal tabular-nums text-slate-950 focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:border-emerald-400"
+                  />
+                </label>
+              )}
+            </div>
+          </div>
 
-        <label className="space-y-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
+          <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-700 dark:bg-slate-800/40">
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <span>海外計價方式</span>
+                <select
+                  aria-label="海外基本計價方式"
+                  value={foreignPricingMode}
+                  onChange={(e) =>
+                    setForeignPricingMode(e.target.value as RewardPricingMode)
+                  }
+                  className="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-normal text-slate-950 focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:border-emerald-400"
+                >
+                  <option value="percentage">百分比 %</option>
+                  <option value="per_spend_unit">每 N 元 1 哩／點</option>
+                </select>
+              </label>
+
+              {foreignPricingMode === 'per_spend_unit' ? (
+                <label className="space-y-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <span>海外每 N 元 1 單位</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    aria-label="海外每單位消費金額 (元)"
+                    value={foreignSpendPerUnit}
+                    onChange={(e) => setForeignSpendPerUnit(e.target.value)}
+                    className="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm font-normal tabular-nums text-slate-950 focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:border-emerald-400"
+                  />
+                </label>
+              ) : (
+                <label className="space-y-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <span>海外基本回饋 (%)</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    aria-label="海外基本回饋 (%)"
+                    value={foreignRate}
+                    onChange={(e) => setForeignRate(e.target.value)}
+                    className="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm font-normal tabular-nums text-slate-950 focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:border-emerald-400"
+                  />
+                </label>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <label className="block space-y-1 text-xs font-semibold text-slate-700 sm:max-w-xs dark:text-slate-300">
           <span>回饋幣別</span>
           <select
             aria-label="回饋幣別"
@@ -620,22 +771,57 @@ export function CardEditor({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     <label className="space-y-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                      <span>回饋率 (%)</span>
-                      <input
-                        type="number"
-                        step="0.1"
-                        aria-label={`加碼規則 ${num} 回饋率 (%)`}
-                        value={draft.ratePercent}
+                      <span>計價方式</span>
+                      <select
+                        aria-label={`加碼規則 ${num} 計價方式`}
+                        value={draft.pricingMode}
                         onChange={(e) =>
                           handleUpdateBonus(draft.key, {
-                            ratePercent: e.target.value,
+                            pricingMode: e.target.value as RewardPricingMode,
                           })
                         }
-                        className="min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2 font-mono text-xs tabular-nums text-slate-950 focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                      />
+                        className="min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-950 focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                      >
+                        <option value="percentage">百分比 %</option>
+                        <option value="per_spend_unit">每 N 元 1 哩／點</option>
+                      </select>
                     </label>
+
+                    {draft.pricingMode === 'per_spend_unit' ? (
+                      <label className="space-y-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                        <span>每 N 元 1 單位</span>
+                        <input
+                          type="number"
+                          step="0.1"
+                          aria-label={`加碼規則 ${num} 每單位消費金額 (元)`}
+                          value={draft.spendPerUnitTwd}
+                          onChange={(e) =>
+                            handleUpdateBonus(draft.key, {
+                              spendPerUnitTwd: e.target.value,
+                            })
+                          }
+                          className="min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2 font-mono text-xs tabular-nums text-slate-950 focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                        />
+                      </label>
+                    ) : (
+                      <label className="space-y-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                        <span>回饋率 (%)</span>
+                        <input
+                          type="number"
+                          step="0.1"
+                          aria-label={`加碼規則 ${num} 回饋率 (%)`}
+                          value={draft.ratePercent}
+                          onChange={(e) =>
+                            handleUpdateBonus(draft.key, {
+                              ratePercent: e.target.value,
+                            })
+                          }
+                          className="min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2 font-mono text-xs tabular-nums text-slate-950 focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                        />
+                      </label>
+                    )}
 
                     <label className="space-y-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-400">
                       <span>計算模式</span>
@@ -725,7 +911,7 @@ export function CardEditor({
                         </label>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         <label className="space-y-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-400">
                           <span>綁定切換方案</span>
                           <select
@@ -747,26 +933,6 @@ export function CardEditor({
                           </select>
                         </label>
                         <label className="space-y-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                          <span>所需卡片資格</span>
-                          <select
-                            aria-label={`加碼規則 ${num} 卡片資格`}
-                            value={draft.requiredQualificationId}
-                            onChange={(e) =>
-                              handleUpdateBonus(draft.key, {
-                                requiredQualificationId: e.target.value,
-                              })
-                            }
-                            className="min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-950 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                          >
-                            <option value="">不限定</option>
-                            {qualifications.map((qual) => (
-                              <option key={qual.id} value={qual.id}>
-                                {qual.label || qual.id}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="space-y-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-400">
                           <span>單筆低消 (元)</span>
                           <input
                             type="number"
@@ -782,6 +948,46 @@ export function CardEditor({
                           />
                         </label>
                       </div>
+
+                      <fieldset
+                        aria-label={`加碼規則 ${num} 卡片資格`}
+                        className="space-y-1.5"
+                      >
+                        <legend className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                          所需卡片資格（可複選）
+                        </legend>
+                        {qualifications.length === 0 ? (
+                          <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                            尚未設定卡片資格
+                          </p>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {qualifications.map((qual) => {
+                              const checked =
+                                draft.requiredQualificationIds.includes(qual.id);
+                              return (
+                                <label
+                                  key={qual.id}
+                                  className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() =>
+                                      handleToggleBonusQualification(
+                                        draft.key,
+                                        qual.id,
+                                      )
+                                    }
+                                    className="h-3.5 w-3.5 accent-emerald-600 dark:accent-emerald-400"
+                                  />
+                                  <span>{qual.label || qual.id}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </fieldset>
 
                       <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                         <input
@@ -946,11 +1152,24 @@ export function CardEditor({
                   <button
                     type="button"
                     aria-label={`移除卡片資格 ${idx + 1}`}
-                    onClick={() =>
+                    onClick={() => {
                       setQualifications((prev) =>
                         prev.filter((q) => q.id !== qual.id),
-                      )
-                    }
+                      );
+                      setBonusRules((prev) =>
+                        prev.map((rule) =>
+                          rule.requiredQualificationIds.includes(qual.id)
+                            ? {
+                                ...rule,
+                                requiredQualificationIds:
+                                  rule.requiredQualificationIds.filter(
+                                    (id) => id !== qual.id,
+                                  ),
+                              }
+                            : rule,
+                        ),
+                      );
+                    }}
                     className="rounded-lg p-2 text-rose-600 hover:bg-rose-50 dark:text-rose-400"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />

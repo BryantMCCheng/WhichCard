@@ -2002,4 +2002,269 @@ describe('Top-level App UI Seam', () => {
       ).getAllByRole('listitem')[0],
     ).toHaveTextContent('3.5%');
   });
+
+  it('exports full JSON backup, previews counts on import, preserves state on cancel, and restores Wallet/Settings/Lookup on confirm', async () => {
+    const user = userEvent.setup();
+    const clock = createFixedClock('2026-07-04T08:30:00.000Z');
+    const sourceStorage = createMemoryStorage();
+
+    // Set up realistic user state via the catalog and existing App flows
+    const testCatalog: CardCatalog = {
+      version: 1,
+      updatedAt: '2026-01-01',
+      currencies: [
+        { id: 'cashback', name: '刷卡金', defaultTwdValue: 1, unitLabel: '元' },
+        { id: 'miles', name: '航空哩程', defaultTwdValue: 0.4, unitLabel: '哩' },
+      ],
+      scenarios: [
+        {
+          id: 'domestic_dining',
+          label: '國內餐飲',
+          category: 'dining',
+          region: 'domestic',
+          channel: 'in_person',
+        },
+      ],
+      cards: [
+        {
+          id: 'built-in-card',
+          name: '內建測試卡',
+          issuer: '測試銀行',
+          version: 1,
+          verifiedAt: '2026-01-01',
+          supportedPaymentMethods: ['physical_card'],
+          rules: [
+            {
+              id: 'base-1',
+              label: '國內基本回饋',
+              layer: 'base',
+              ratePercent: 1,
+              currencyId: 'cashback',
+              regions: ['domestic'],
+            },
+          ],
+        },
+      ],
+    };
+
+    saveWalletState(sourceStorage, {
+      wallet: { cardIds: ['built-in-card'] },
+      isInitialized: true,
+    });
+
+    const firstRender = render(
+      <App storage={sourceStorage} clock={clock} catalog={testCatalog} />,
+    );
+
+    // Create a rule override on built-in-card (1% -> 4%) and a custom card
+    const nav1 = screen.getByRole('navigation', { name: '主導覽' });
+    await user.click(within(nav1).getByRole('button', { name: '我的卡包' }));
+    const builtInRow = within(
+      screen.getByRole('list', { name: '卡片目錄列表' }),
+    )
+      .getByText('內建測試卡')
+      .closest('li') as HTMLElement;
+    await user.click(
+      within(builtInRow).getByRole('button', { name: '編輯規則' }),
+    );
+    const overrideForm = screen.getByRole('form', {
+      name: '覆寫內建卡片：內建測試卡',
+    });
+    const rateInput = within(overrideForm).getByLabelText('國內基本回饋 (%)');
+    await user.clear(rateInput);
+    await user.type(rateInput, '4');
+    await user.click(
+      within(overrideForm).getByRole('button', { name: '儲存規則覆寫' }),
+    );
+
+    // Add a custom card (auto-added to wallet -> now 2 owned cards)
+    await user.click(screen.getByRole('button', { name: '新增自訂卡片' }));
+    const customForm = screen.getByRole('form', { name: '新增自訂卡片' });
+    await user.type(within(customForm).getByLabelText('卡名'), '備份測試卡');
+    await user.type(within(customForm).getByLabelText('發卡行'), '備份銀行');
+    const customRateInput = within(customForm).getByLabelText('國內基本回饋 (%)');
+    await user.clear(customRateInput);
+    await user.type(customRateInput, '2.5');
+    await user.click(
+      within(customForm).getByRole('button', { name: '儲存卡片' }),
+    );
+
+    // Set a custom currency valuation in Settings
+    await user.click(within(nav1).getByRole('button', { name: '設定' }));
+    const milesInput = screen.getByLabelText('航空哩程估值（NT$／哩）');
+    await user.clear(milesInput);
+    await user.type(milesInput, '0.75');
+
+    // Capture the downloaded JSON backup blob & filename
+    let exportedBlob: Blob | null = null;
+    let exportedFilename = '';
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn((blob: Blob | MediaSource) => {
+      exportedBlob = blob instanceof Blob ? blob : null;
+      return 'blob:whichcard-backup';
+    });
+    URL.revokeObjectURL = vi.fn();
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        exportedFilename = this.download;
+      });
+
+    try {
+      const backupSection = screen.getByRole('region', { name: '備份與還原' });
+      await user.click(
+        within(backupSection).getByRole('button', { name: '匯出備份' }),
+      );
+    } finally {
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+      anchorClickSpy.mockRestore();
+    }
+
+    expect(exportedFilename).toBe('whichcard-backup-2026-07-04.json');
+    expect(exportedBlob).not.toBeNull();
+    const exportedJson = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(exportedBlob!);
+    });
+    const parsedExport = JSON.parse(exportedJson);
+    expect(parsedExport.version).toBe(1);
+    expect(parsedExport.exportedAt).toBe('2026-07-04T08:30:00.000Z');
+    firstRender.unmount();
+
+    // Mount fresh empty storage (simulating cleared browser / new device)
+    const targetStorage = createMemoryStorage();
+    window.location.hash = '#/settings';
+    render(<App storage={targetStorage} clock={clock} catalog={testCatalog} />);
+
+    // Choose backup JSON file -> preview confirmation dialog appears
+    const fileInput = screen.getByLabelText('匯入備份');
+    const backupFile = new File([exportedJson], exportedFilename, {
+      type: 'application/json',
+    });
+    await user.upload(fileInput, backupFile);
+
+    const dialog = screen.getByRole('dialog', { name: '確認匯入備份' });
+    expect(dialog).toHaveTextContent('持有卡片數');
+    expect(dialog).toHaveTextContent('2');
+    expect(dialog).toHaveTextContent('自訂卡片數');
+    expect(dialog).toHaveTextContent('1');
+    expect(dialog).toHaveTextContent('規則覆寫數');
+    expect(dialog).toHaveTextContent('自訂估值數');
+    expect(dialog).toHaveTextContent('匯出時間');
+    expect(dialog).toHaveTextContent('2026-07-04');
+
+    // Cancel leaves state completely untouched (empty wallet, default miles 0.4)
+    await user.click(within(dialog).getByRole('button', { name: '取消' }));
+    expect(
+      screen.queryByRole('dialog', { name: '確認匯入備份' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText('航空哩程估值（NT$／哩）')).toHaveValue(0.4);
+
+    // Re-upload and confirm import
+    await user.upload(fileInput, backupFile);
+    const dialog2 = screen.getByRole('dialog', { name: '確認匯入備份' });
+    await user.click(within(dialog2).getByRole('button', { name: '確認匯入' }));
+
+    expect(screen.getByRole('status')).toHaveTextContent('已成功還原');
+    // Settings view immediately reflects restored valuation
+    expect(screen.getByLabelText('航空哩程估值（NT$／哩）')).toHaveValue(0.75);
+
+    // Wallet view immediately reflects restored custom card & rule override
+    const nav2 = screen.getByRole('navigation', { name: '主導覽' });
+    await user.click(within(nav2).getByRole('button', { name: '我的卡包' }));
+    const walletList = screen.getByRole('list', { name: '卡片目錄列表' });
+    expect(walletList).toHaveTextContent('備份測試卡');
+    expect(walletList).toHaveTextContent('已自訂覆寫');
+
+    // Lookup view immediately reflects restored override (4%) and custom card (2.5%)
+    await user.click(within(nav2).getByRole('button', { name: '查回饋' }));
+    const topItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(topItems).toHaveLength(2);
+    expect(topItems[0]).toHaveTextContent('內建測試卡');
+    expect(topItems[0]).toHaveTextContent('4.0%');
+    expect(topItems[1]).toHaveTextContent('備份測試卡');
+    expect(topItems[1]).toHaveTextContent('2.5%');
+  });
+
+  it('shows a clear error alert and leaves existing state untouched when importing invalid, corrupt, or unsupported-version backup files', async () => {
+    const user = userEvent.setup();
+    const clock = createFixedClock('2026-07-04T08:30:00.000Z');
+    const storage = createPrepopulatedStorage(SAMPLE_WALLET.cardIds);
+    const originalWalletSnapshot = storage.getItem('whichcard:wallet');
+    window.location.hash = '#/settings';
+
+    render(<App storage={storage} clock={clock} />);
+
+    // Adjust a valuation so we can confirm it survives rejected imports
+    const milesInput = screen.getByLabelText('航空哩程估值（NT$／哩）');
+    await user.clear(milesInput);
+    await user.type(milesInput, '0.8');
+
+    const fileInput = screen.getByLabelText('匯入備份');
+
+    // 1. Corrupt non-JSON file
+    await user.upload(
+      fileInput,
+      new File(['not-json{{{'], 'broken.json', { type: 'application/json' }),
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('JSON');
+    expect(
+      screen.queryByRole('dialog', { name: '確認匯入備份' }),
+    ).not.toBeInTheDocument();
+
+    // 2. Unsupported backup format version
+    await user.upload(
+      fileInput,
+      new File(
+        [
+          JSON.stringify({
+            version: 99,
+            exportedAt: '2026-07-04T08:30:00.000Z',
+            wallet: { cardIds: [], initialized: false },
+            cardQualifications: {},
+            ruleOverrides: {},
+            customCards: [],
+            valuations: {},
+          }),
+        ],
+        'future-version.json',
+        { type: 'application/json' },
+      ),
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('版本');
+    expect(
+      screen.queryByRole('dialog', { name: '確認匯入備份' }),
+    ).not.toBeInTheDocument();
+
+    // 3. Negative valuation inside otherwise valid structure
+    await user.upload(
+      fileInput,
+      new File(
+        [
+          JSON.stringify({
+            version: 1,
+            exportedAt: '2026-07-04T08:30:00.000Z',
+            wallet: { cardIds: [], initialized: true },
+            cardQualifications: {},
+            ruleOverrides: {},
+            customCards: [],
+            valuations: { miles: -1 },
+          }),
+        ],
+        'negative-val.json',
+        { type: 'application/json' },
+      ),
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('點數估值');
+
+    // Existing state is completely untouched
+    expect(storage.getItem('whichcard:wallet')).toBe(originalWalletSnapshot);
+    expect(screen.getByLabelText('航空哩程估值（NT$／哩）')).toHaveValue(0.8);
+  });
 });

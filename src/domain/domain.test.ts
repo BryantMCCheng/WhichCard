@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { SAMPLE_WALLET, SEED_CARD_CATALOG } from '../data';
 import {
+  BACKUP_FORMAT_VERSION,
+  CARD_QUALIFICATIONS_STORAGE_KEY,
   CUSTOM_CARDS_STORAGE_KEY,
   RULE_OVERRIDES_STORAGE_KEY,
+  applyBackup,
+  createBackupPayload,
   createFixedClock,
   createMemoryStorage,
   deleteCustomCard,
@@ -14,6 +18,7 @@ import {
   loadCustomCards,
   loadRuleOverrides,
   loadWalletState,
+  parseAndValidateBackup,
   resetRuleOverride,
   resolveCardQualifications,
   resolveCurrencyValuations,
@@ -26,6 +31,7 @@ import {
   saveWalletState,
   searchCardCatalog,
   searchScenarios,
+  serializeBackup,
   setCurrencyValuation,
   summarizeCardRuleValidity,
   toggleCardInWallet,
@@ -3752,6 +3758,270 @@ describe('Core Domain Seam: custom cards and rule overrides (ADR-0005)', () => {
     expect(invalidResult.errors.some((e) => e.includes('回饋率'))).toBe(true);
     expect(invalidResult.errors.some((e) => e.includes('回饋上限'))).toBe(true);
     expect(invalidResult.errors.some((e) => e.includes('效期'))).toBe(true);
+  });
+});
+
+describe('JSON backup export, validation, and restore', () => {
+  it('round-trips full user state (wallet, qualifications, rule overrides, custom cards, valuations) with version and exportedAt from Clock', () => {
+    const sourceStorage = createMemoryStorage();
+    const clock = createFixedClock('2026-07-04T08:30:00.000Z');
+
+    saveWalletState(sourceStorage, {
+      wallet: { cardIds: ['card-a', 'custom-1'] },
+      isInitialized: true,
+    });
+    saveCardQualifications(sourceStorage, {
+      'card-a': ['qual-vip', 'qual-autopay'],
+    });
+    const overrideMap = upsertRuleOverride(
+      {},
+      sampleCatalog.cards[0]!,
+      sampleCatalog.version,
+      {
+        ...sampleCatalog.cards[0]!,
+        rules: [
+          {
+            id: 'a-base-override',
+            label: '國內基本回饋',
+            layer: 'base',
+            ratePercent: 2.5,
+            currencyId: 'cashback',
+            regions: ['domestic'],
+          },
+        ],
+      },
+      clock,
+    );
+    saveRuleOverrides(sourceStorage, overrideMap);
+
+    const customCard: CardDefinition = {
+      id: 'custom-1',
+      name: '自訂神卡',
+      issuer: '測試銀行',
+      verifiedAt: '2026-07-04',
+      supportedPaymentMethods: ['physical_card', 'line_pay'],
+      foreignTransactionFeePercent: 1.5,
+      rules: [
+        {
+          id: 'c1-base',
+          label: '國內一般',
+          layer: 'base',
+          ratePercent: 3,
+          currencyId: 'cashback',
+          regions: ['domestic'],
+        },
+      ],
+    };
+    saveCustomCards(sourceStorage, [customCard]);
+    saveCurrencyValuations(sourceStorage, {
+      miles: 0.6,
+      line_points: 1.1,
+    });
+
+    const payload = createBackupPayload(sourceStorage, clock);
+    expect(payload.version).toBe(BACKUP_FORMAT_VERSION);
+    expect(payload.exportedAt).toBe('2026-07-04T08:30:00.000Z');
+
+    const json = serializeBackup(payload);
+    const parsed = parseAndValidateBackup(json);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    expect(parsed.summary).toEqual({
+      version: 1,
+      exportedAt: '2026-07-04T08:30:00.000Z',
+      ownedCardCount: 2,
+      qualificationCardCount: 1,
+      customCardCount: 1,
+      ruleOverrideCount: 1,
+      valuationOverrideCount: 2,
+    });
+
+    // Restore into a completely fresh empty storage
+    const targetStorage = createMemoryStorage();
+    const applied = applyBackup(targetStorage, parsed.backup);
+
+    expect(applied.walletState).toEqual({
+      wallet: { cardIds: ['card-a', 'custom-1'] },
+      isInitialized: true,
+    });
+    expect(applied.cardQualifications).toEqual({
+      'card-a': ['qual-vip', 'qual-autopay'],
+    });
+    expect(applied.ruleOverrides).toEqual(overrideMap);
+    expect(applied.customCards).toEqual([customCard]);
+    expect(applied.valuations).toEqual({
+      miles: 0.6,
+      line_points: 1.1,
+    });
+
+    // Confirm all 5 standalone storage keys match
+    expect(loadWalletState(targetStorage)).toEqual(applied.walletState);
+    expect(loadCardQualifications(targetStorage)).toEqual(
+      applied.cardQualifications,
+    );
+    expect(loadRuleOverrides(targetStorage)).toEqual(applied.ruleOverrides);
+    expect(loadCustomCards(targetStorage)).toEqual(applied.customCards);
+    expect(loadCurrencyValuations(targetStorage)).toEqual(applied.valuations);
+
+    expect(targetStorage.getItem(WALLET_STORAGE_KEY)).not.toBeNull();
+    expect(targetStorage.getItem(CARD_QUALIFICATIONS_STORAGE_KEY)).not.toBeNull();
+    expect(targetStorage.getItem(RULE_OVERRIDES_STORAGE_KEY)).not.toBeNull();
+    expect(targetStorage.getItem(CUSTOM_CARDS_STORAGE_KEY)).not.toBeNull();
+    expect(targetStorage.getItem(VALUATIONS_STORAGE_KEY)).not.toBeNull();
+  });
+
+  it('safely rejects malformed JSON, missing fields, unsupported versions, negative valuations, and invalid custom cards/overrides with Traditional Chinese errors', () => {
+    const validBase = {
+      version: 1,
+      exportedAt: '2026-07-04T08:30:00.000Z',
+      wallet: { cardIds: ['card-a'], initialized: true },
+      cardQualifications: { 'card-a': ['qual-1'] },
+      ruleOverrides: {},
+      customCards: [],
+      valuations: { miles: 0.5 },
+    };
+
+    const assertRejected = (raw: string, expectedHint: string) => {
+      const result = parseAndValidateBackup(raw);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error).toContain(expectedHint);
+      }
+    };
+
+    assertRejected('', 'JSON');
+    assertRejected('{not valid json', 'JSON');
+    assertRejected('[]', '物件');
+    assertRejected('null', '物件');
+
+    assertRejected(JSON.stringify({ ...validBase, version: 2 }), '版本');
+    assertRejected(JSON.stringify({ ...validBase, version: '1' }), '版本');
+    assertRejected(
+      JSON.stringify({ ...validBase, exportedAt: 'not-a-date' }),
+      '匯出時間',
+    );
+    assertRejected(
+      JSON.stringify({ ...validBase, wallet: { cardIds: 'bad', initialized: true } }),
+      '卡包',
+    );
+    assertRejected(
+      JSON.stringify({ ...validBase, wallet: { cardIds: ['card-a'], initialized: 'yes' } }),
+      '卡包',
+    );
+    assertRejected(
+      JSON.stringify({ ...validBase, wallet: { cardIds: [''], initialized: true } }),
+      '卡包',
+    );
+    assertRejected(
+      JSON.stringify({ ...validBase, cardQualifications: { 'card-a': [123] } }),
+      '卡片資格',
+    );
+    assertRejected(
+      JSON.stringify({ ...validBase, valuations: { miles: -0.2 } }),
+      '點數估值',
+    );
+    assertRejected(
+      JSON.stringify({ ...validBase, valuations: { miles: '0.5' } }),
+      '點數估值',
+    );
+    assertRejected(
+      JSON.stringify({
+        ...validBase,
+        customCards: [
+          {
+            id: 'bad-card',
+            name: '   ',
+            issuer: '銀行',
+            verifiedAt: '2026-07-04',
+            supportedPaymentMethods: ['physical_card'],
+            rules: [],
+          },
+        ],
+      }),
+      '卡名',
+    );
+    assertRejected(
+      JSON.stringify({
+        ...validBase,
+        customCards: [
+          {
+            id: 'bad-rule-card',
+            name: '異常卡',
+            issuer: '銀行',
+            verifiedAt: '2026-07-04',
+            supportedPaymentMethods: ['physical_card'],
+            rules: [
+              {
+                id: 'r1',
+                label: '負回饋',
+                layer: 'base',
+                ratePercent: -1,
+                currencyId: 'cashback',
+              },
+            ],
+          },
+        ],
+      }),
+      '回饋率',
+    );
+    assertRejected(
+      JSON.stringify({
+        ...validBase,
+        ruleOverrides: {
+          'card-a': {
+            cardId: 'card-b',
+            baseCatalogVersion: 1,
+            baseCardVersion: 1,
+            updatedAt: '2026-07-04',
+            card: sampleCatalog.cards[0],
+          },
+        },
+      }),
+      '規則覆寫',
+    );
+    assertRejected(
+      JSON.stringify({
+        ...validBase,
+        ruleOverrides: {
+          'card-a': {
+            cardId: 'card-a',
+            baseCatalogVersion: 1,
+            baseCardVersion: 1,
+            updatedAt: '2026-07-04',
+            card: {
+              ...sampleCatalog.cards[0],
+              rules: [
+                {
+                  id: 'r-bad',
+                  label: '負回饋',
+                  layer: 'base',
+                  ratePercent: -3,
+                  currencyId: 'cashback',
+                },
+              ],
+            },
+          },
+        },
+      }),
+      '回饋率',
+    );
+
+    const { wallet: _omitWallet, ...missingWallet } = validBase;
+    assertRejected(JSON.stringify(missingWallet), '卡包');
+
+    // Deduplicates duplicate cardIds cleanly
+    const deduped = parseAndValidateBackup(
+      JSON.stringify({
+        ...validBase,
+        wallet: { cardIds: ['card-a', 'card-a', 'card-b'], initialized: true },
+      }),
+    );
+    expect(deduped.ok).toBe(true);
+    if (deduped.ok) {
+      expect(deduped.backup.wallet.cardIds).toEqual(['card-a', 'card-b']);
+      expect(deduped.summary.ownedCardCount).toBe(2);
+    }
   });
 });
 

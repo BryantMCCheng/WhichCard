@@ -1,3 +1,16 @@
+export {
+  BACKUP_FORMAT_VERSION,
+  applyBackup,
+  createBackupPayload,
+  parseAndValidateBackup,
+  serializeBackup,
+} from './backup';
+export type {
+  AppliedBackupState,
+  BackupParseResult,
+  BackupPayload,
+  BackupPreviewSummary,
+} from './backup';
 export { evaluateRewards } from './evaluateRewards';
 export {
   getChannelPaymentMethods,

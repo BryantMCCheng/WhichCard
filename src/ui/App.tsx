@@ -2,6 +2,8 @@ import { Moon, Search, Settings, Sun, Wallet as WalletIcon } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react';
 import { SAMPLE_WALLET, SEED_CARD_CATALOG } from '../data';
 import {
+  applyBackup,
+  createBackupPayload,
   deleteCustomCard,
   evaluateRewards,
   getChannelPaymentMethods,
@@ -23,11 +25,13 @@ import {
   saveCustomCards,
   saveRuleOverrides,
   saveWalletState,
+  serializeBackup,
   setCurrencyValuation,
   toggleCardInWallet,
   toggleCardQualification,
   upsertCustomCard,
   upsertRuleOverride,
+  type BackupPayload,
   type CardCatalog,
   type CardDefinition,
   type Clock,
@@ -143,6 +147,33 @@ export function App({
     setCurrencyValuationOverrides({});
     saveCurrencyValuations(storage, {});
   }, [storage]);
+
+  const handleExportBackup = useCallback(() => {
+    const payload = createBackupPayload(storage, clock);
+    const json = serializeBackup(payload);
+    const filename = `whichcard-backup-${payload.exportedAt.slice(0, 10)}.json`;
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+  }, [clock, storage]);
+
+  const handleImportBackup = useCallback(
+    (backup: BackupPayload) => {
+      const applied = applyBackup(storage, backup);
+      setWalletState(applied.walletState);
+      setCardQualifications(applied.cardQualifications);
+      setRuleOverrides(applied.ruleOverrides);
+      setCustomCards(applied.customCards);
+      setCurrencyValuationOverrides(applied.valuations);
+    },
+    [storage],
+  );
   const persistWalletState = useCallback(
     (nextState: WalletState) => {
       setWalletState(nextState);
@@ -480,6 +511,8 @@ export function App({
             valuationEntries={valuationEntries}
             onChangeCurrencyValuation={handleChangeCurrencyValuation}
             onResetCurrencyValuations={handleResetCurrencyValuations}
+            onExportBackup={handleExportBackup}
+            onImportBackup={handleImportBackup}
           />
         )}
       </main>

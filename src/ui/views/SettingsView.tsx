@@ -1,6 +1,11 @@
-import { Monitor, Moon, RotateCcw, Sun } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import type { CurrencyValuationEntry } from '../../domain';
+import { Download, Monitor, Moon, RotateCcw, Sun, Upload } from 'lucide-react';
+import { useEffect, useState, type ChangeEvent } from 'react';
+import {
+  parseAndValidateBackup,
+  type BackupPayload,
+  type BackupPreviewSummary,
+  type CurrencyValuationEntry,
+} from '../../domain';
 import type { ResolvedTheme, ThemePreference } from '../useTheme';
 
 export interface SettingsViewProps {
@@ -10,6 +15,26 @@ export interface SettingsViewProps {
   valuationEntries: CurrencyValuationEntry[];
   onChangeCurrencyValuation: (currencyId: string, twdValue: number) => void;
   onResetCurrencyValuations: () => void;
+  onExportBackup: () => void;
+  onImportBackup: (backup: BackupPayload) => void;
+}
+
+interface PendingBackupImport {
+  backup: BackupPayload;
+  summary: BackupPreviewSummary;
+  filename: string;
+}
+
+function readFileText(file: File): Promise<string> {
+  if (typeof file.text === 'function') {
+    return file.text();
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(reader.error ?? new Error('讀取檔案失敗'));
+    reader.readAsText(file);
+  });
 }
 
 const THEME_OPTIONS: ReadonlyArray<{
@@ -39,10 +64,16 @@ export function SettingsView({
   valuationEntries,
   onChangeCurrencyValuation,
   onResetCurrencyValuations,
+  onExportBackup,
+  onImportBackup,
 }: SettingsViewProps) {
   const [drafts, setDrafts] = useState<Record<string, string>>(() =>
     buildDraftMap(valuationEntries),
   );
+  const [pendingImport, setPendingImport] =
+    useState<PendingBackupImport | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setDrafts((prev) => {
@@ -100,6 +131,56 @@ export function SettingsView({
       resetDrafts[entry.currency.id] = String(entry.defaultTwdValue);
     }
     setDrafts(resetDrafts);
+  };
+
+  const handleExportClick = () => {
+    setBackupError(null);
+    setBackupNotice(null);
+    onExportBackup();
+  };
+
+  const handleImportFileChange = async (
+    event: ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) {
+      return;
+    }
+
+    setBackupError(null);
+    setBackupNotice(null);
+    setPendingImport(null);
+
+    try {
+      const content = await readFileText(file);
+      const parsed = parseAndValidateBackup(content);
+      if (!parsed.ok) {
+        setBackupError(parsed.error);
+        return;
+      }
+      setPendingImport({
+        backup: parsed.backup,
+        summary: parsed.summary,
+        filename: file.name,
+      });
+    } catch {
+      setBackupError('無法讀取選擇的備份檔案，請確認檔案是否損毀。');
+    }
+  };
+
+  const handleConfirmImport = () => {
+    if (!pendingImport) {
+      return;
+    }
+    onImportBackup(pendingImport.backup);
+    setPendingImport(null);
+    setBackupError(null);
+    setBackupNotice('備份已成功還原！卡包、規則覆寫、自訂卡片與點數估值已更新。');
+  };
+
+  const handleCancelImport = () => {
+    setPendingImport(null);
   };
 
   return (
@@ -227,14 +308,127 @@ export function SettingsView({
         </ul>
       </section>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-          資料備份
-        </h3>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          JSON 備份匯出／匯入功能將於後續版本開放。
-        </p>
-      </div>
+      <section
+        aria-label="備份與還原"
+        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+      >
+        <div className="space-y-1">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            備份與還原
+          </h3>
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            匯出或還原本機資料的 JSON 備份檔，包含卡包持有卡片、卡片資格、規則覆寫、自訂卡片與點數估值設定。
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportClick}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-slate-900 px-4 text-xs font-semibold text-white transition hover:bg-slate-800 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            匯出備份
+          </button>
+
+          <label className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-4 text-xs font-semibold text-slate-800 transition hover:border-slate-400 hover:bg-slate-100 focus-within:ring-2 focus-within:ring-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:hover:border-slate-500 dark:hover:bg-slate-800">
+            <Upload className="h-4 w-4" aria-hidden="true" />
+            <span>匯入備份</span>
+            <input
+              type="file"
+              accept="application/json,.json"
+              aria-label="匯入備份"
+              onChange={handleImportFileChange}
+              className="sr-only"
+            />
+          </label>
+        </div>
+
+        {backupError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800 dark:border-rose-900/70 dark:bg-rose-950/50 dark:text-rose-200"
+          >
+            {backupError}
+          </div>
+        )}
+
+        {backupNotice && (
+          <div
+            role="status"
+            className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-200"
+          >
+            {backupNotice}
+          </div>
+        )}
+
+        {pendingImport && (
+          <div
+            role="dialog"
+            aria-label="確認匯入備份"
+            className="space-y-3 rounded-xl border-2 border-amber-400 bg-amber-50/70 p-4 dark:border-amber-500/80 dark:bg-amber-950/30"
+          >
+            <div className="space-y-1">
+              <h4 className="text-sm font-bold text-slate-950 dark:text-white">
+                確認匯入備份？
+              </h4>
+              <p className="text-xs text-slate-700 dark:text-slate-300">
+                確認後將以「{pendingImport.filename}」覆蓋目前本機的卡包、卡片資格、規則覆寫、自訂卡片與點數估值設定。
+              </p>
+            </div>
+
+            <dl className="grid grid-cols-2 gap-2 rounded-lg bg-white/80 p-3 text-xs dark:bg-slate-900/80">
+              <div className="space-y-0.5">
+                <dt className="text-slate-500 dark:text-slate-400">持有卡片數</dt>
+                <dd className="font-mono text-sm font-bold tabular-nums text-slate-950 dark:text-white">
+                  {pendingImport.summary.ownedCardCount} 張
+                </dd>
+              </div>
+              <div className="space-y-0.5">
+                <dt className="text-slate-500 dark:text-slate-400">自訂卡片數</dt>
+                <dd className="font-mono text-sm font-bold tabular-nums text-slate-950 dark:text-white">
+                  {pendingImport.summary.customCardCount} 張
+                </dd>
+              </div>
+              <div className="space-y-0.5">
+                <dt className="text-slate-500 dark:text-slate-400">規則覆寫數</dt>
+                <dd className="font-mono text-sm font-bold tabular-nums text-slate-950 dark:text-white">
+                  {pendingImport.summary.ruleOverrideCount} 項
+                </dd>
+              </div>
+              <div className="space-y-0.5">
+                <dt className="text-slate-500 dark:text-slate-400">自訂估值數</dt>
+                <dd className="font-mono text-sm font-bold tabular-nums text-slate-950 dark:text-white">
+                  {pendingImport.summary.valuationOverrideCount} 項
+                </dd>
+              </div>
+              <div className="col-span-2 space-y-0.5 border-t border-slate-100 pt-2 dark:border-slate-800">
+                <dt className="text-slate-500 dark:text-slate-400">匯出時間</dt>
+                <dd className="font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                  {pendingImport.summary.exportedAt}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleCancelImport}
+                className="inline-flex min-h-9 items-center justify-center rounded-xl border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmImport}
+                className="inline-flex min-h-9 items-center justify-center rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white transition hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+              >
+                確認匯入
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
     </section>
   );
 }

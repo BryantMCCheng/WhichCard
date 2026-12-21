@@ -1,0 +1,180 @@
+{
+  "lastRunDate": "2026-12-21",
+  "cardCount": 33,
+  "sources": {
+    "https://www.taishinbank.com.tw/TSB/personal/credit/intro/overview/": {
+      "hash": "5fa6cb45bae21c48",
+      "length": 4388,
+      "keywords": [
+        "卓富無限卡",
+        "國泰航空翱翔鈦金卡",
+        "大全聯信用卡",
+        "晶片金融卡",
+        "燦坤聯名卡",
+        "申辦信用卡",
+        "簽帳金融卡",
+        "美麗華聯名卡",
+        "義大世界聯名卡",
+        "街口聯名卡",
+        "調升信用卡",
+        "遠傳friDay聯名卡"
+      ],
+      "checkedAt": "2026-12-21"
+    },
+    "https://dawho.tw/hot/dawhocard/": {
+      "hash": "3366c5f14179ab5a",
+      "length": 2766,
+      "keywords": [
+        "新戶申辦指定信用卡",
+        "永傳世界卡",
+        "永富世界卡",
+        "永豐信用卡",
+        "繳費信用卡"
+      ],
+      "checkedAt": "2026-12-21"
+    },
+    "https://www.fubon.com/banking/personal/credit_card/introduction/introduction.htm": {
+      "hash": "68cbfa2e0a44b547",
+      "length": 485,
+      "keywords": [],
+      "checkedAt": "2026-12-21"
+    },
+    "https://www.dbs.com.tw/personal-zh/cards/default.page": {
+      "hash": "59964c92df4fd216",
+      "length": 1559,
+      "keywords": [
+        "Card+信用卡",
+        "全支付x星展信用卡",
+        "星展信用卡",
+        "簽帳金融卡",
+        "銀行公會各信用卡"
+      ],
+      "checkedAt": "2026-12-21"
+    },
+    "https://www.hsbc.com.tw/credit-cards/": {
+      "hash": "379eee90e952e8ad",
+      "length": 6436,
+      "keywords": [
+        "Live+現金回饋卡",
+        "Visa金融卡",
+        "了解各信用卡",
+        "使用信用卡",
+        "卓越理財信用卡",
+        "對滙豐信用卡",
+        "想要無後顧之憂就用滙豐信用卡",
+        "探索更多信用卡",
+        "擁有滙豐銀行信用卡",
+        "旅人御璽卡",
+        "旅人無限卡",
+        "最新的信用卡",
+        "查看所有信用卡",
+        "比較信用卡",
+        "滙豐Live+現金回饋卡",
+        "滙豐信用卡",
+        "滙豐旅人卡及卓越理財信用卡",
+        "滙豐旅人御璽卡",
+        "滙豐旅人無限卡",
+        "滙豐旅人無限卡及御璽卡",
+        "滙豐銀行信用卡",
+        "瀏覽不同信用卡",
+        "現金回饋御璽卡",
+        "環球Visa金融卡",
+        "申請我們最受歡迎的信用卡",
+        "申請步驟及信用卡",
+        "登入信用卡",
+        "立即下載信用卡",
+        "給您更便捷的信用卡",
+        "線上申辦信用卡",
+        "線上申辦滙豐信用卡",
+        "選擇您想要比較的信用卡"
+      ],
+      "checkedAt": "2026-12-21"
+    },
+    "https://www.megabank.com.tw/personal/credit-card/card/overview": {
+      "hash": "cba5a2177e2c8fda",
+      "length": 2824,
+      "keywords": [
+        "VISA金融卡",
+        "同業信用卡",
+        "晶片金融卡",
+        "簽帳金融卡"
+      ],
+      "checkedAt": "2026-12-21"
+    },
+    "https://www.kgibank.com.tw/zh-tw/personal/credit-card": {
+      "hash": "4666b3544d90a8e0",
+      "length": 5670,
+      "keywords": [
+        "Karry荷包乖乖金融卡",
+        "OTP如同金融卡",
+        "丁丁聯名卡",
+        "凱基人壽御璽卡",
+        "凱基信用卡",
+        "凱基無限卡",
+        "凱基誠品聯名卡",
+        "幣享悠遊鈦金卡",
+        "晶片金融卡",
+        "誠品聯名卡",
+        "除了在信用卡",
+        "魔FUN悠遊御璽卡"
+      ],
+      "checkedAt": "2026-12-21"
+    },
+    "https://card.firstbank.com.tw/": {
+      "hash": "db8941115e88d1ab",
+      "length": 10689,
+      "keywords": [
+        "iLEO信用卡",
+        "一卡通聯名卡",
+        "持就業金卡申請信用卡",
+        "於農遊超市刷綠色信用卡",
+        "桃園市市民卡聯名卡",
+        "簽帳金融卡",
+        "義享天地聯名卡",
+        "銀行及信用卡"
+      ],
+      "checkedAt": "2026-12-21"
+    },
+    "https://www.feib.com.tw/creditcard/": {
+      "hash": "5dd034f23c08fa09",
+      "length": 237,
+      "keywords": [],
+      "checkedAt": "2026-12-21"
+    },
+    "https://www.sc.com/tw/credit-cards/": {
+      "hash": "798c7ad154f6996e",
+      "length": 3795,
+      "keywords": [
+        "Bank聯名卡",
+        "其他信用卡",
+        "渣打Combo信用卡",
+        "渣打H信用卡",
+        "渣打VISA金融卡",
+        "渣打信用卡",
+        "渣打優先理財無限卡",
+        "渣打現金回饋御璽卡",
+        "渣打銀行世界卡",
+        "線上繳信用卡",
+        "防範信用卡"
+      ],
+      "checkedAt": "2026-12-21"
+    },
+    "https://www.nextbank.com.tw/": {
+      "hash": "2dbd15071f4fe082",
+      "length": 1666,
+      "keywords": [],
+      "checkedAt": "2026-12-21"
+    },
+    "https://www.bankchb.com/frontend/mashup.jsp?funcId=55683938": {
+      "hash": "ea73424df01a0472",
+      "length": 320809,
+      "keywords": [
+        "晶片金融卡",
+        "申請信用卡",
+        "簽帳金融卡",
+        "行動信用卡"
+      ],
+      "checkedAt": "2026-12-21"
+    }
+  }
+}

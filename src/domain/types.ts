@@ -5,7 +5,8 @@ export type PaymentMethod =
   | 'google_pay'
   | 'line_pay'
   | 'jkopay'
-  | 'pxpay';
+  | 'pxpay'
+  | 'icashpay';
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   physical_card: '實體刷卡',
@@ -15,6 +16,7 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   line_pay: 'LINE Pay',
   jkopay: '街口支付',
   pxpay: '全支付',
+  icashpay: 'icash Pay',
 };
 
 export type SpendCategory =
@@ -200,6 +202,7 @@ export interface CardDefinition {
   issuer: string;
   version?: number;
   verifiedAt: string;
+  officialUrl?: string;
   supportedPaymentMethods: PaymentMethod[];
   switchablePlans?: SwitchablePlan[];
   qualifications?: CardQualification[];

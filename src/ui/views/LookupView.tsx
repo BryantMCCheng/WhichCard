@@ -5,9 +5,12 @@ import {
   ChevronDown,
   ChevronUp,
   Globe,
+  History,
   Search,
+  Star,
   Store,
   Tag,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useMemo, useState, type KeyboardEvent } from 'react';
@@ -16,13 +19,17 @@ import {
   PAYMENT_METHOD_LABELS,
   SPEND_CATEGORY_LABELS,
   getChannelPaymentMethods,
+  isScenarioPinned,
+  resolveScenarioFromEntry,
   searchScenarios,
   type CardCatalog,
   type GeneralSpendExclusion,
   type MerchantPaymentAcceptance,
   type PaymentCombo,
   type PaymentMethod,
+  type PinnedScenarioEntry,
   type RuleBreakdown,
+  type SearchHistoryEntry,
   type SpendingScenario,
 } from '../../domain';
 
@@ -31,6 +38,10 @@ export interface LookupViewProps {
   quickShortcuts: SpendingScenario[];
   activeScenario?: SpendingScenario;
   onSelectScenario: (scenario: SpendingScenario) => void;
+  pinnedScenarios?: PinnedScenarioEntry[];
+  onTogglePinScenario?: (scenario: SpendingScenario) => void;
+  searchHistory?: SearchHistoryEntry[];
+  onClearSearchHistory?: () => void;
   spendAmountInput: string;
   onChangeSpendAmountInput: (value: string) => void;
   evaluatedSpendAmount?: number;
@@ -204,6 +215,10 @@ export function LookupView({
   quickShortcuts,
   activeScenario,
   onSelectScenario,
+  pinnedScenarios = [],
+  onTogglePinScenario,
+  searchHistory = [],
+  onClearSearchHistory,
   spendAmountInput,
   onChangeSpendAmountInput,
   evaluatedSpendAmount,
@@ -395,6 +410,91 @@ export function LookupView({
           </section>
         )}
 
+        {!isSearching && (pinnedScenarios.length > 0 || searchHistory.length > 0) && (
+          <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+            {pinnedScenarios.length > 0 && (
+              <div className="space-y-1.5" role="group" aria-label="我的最愛">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-amber-700 dark:text-amber-300">
+                  <Star className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                  我的最愛
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {pinnedScenarios.map((entry) => {
+                    const resolved = resolveScenarioFromEntry(catalog, entry);
+                    if (!resolved) return null;
+                    const isSelected = resolved.id === activeScenario?.id;
+                    return (
+                      <div
+                        key={`pin:${entry.merchantId ?? entry.scenarioId}`}
+                        className="inline-flex items-center overflow-hidden rounded-xl border border-amber-300 bg-amber-50 dark:border-amber-700/80 dark:bg-amber-950/40"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleChooseScenario(resolved)}
+                          className={
+                            isSelected
+                              ? 'min-h-9 px-3 text-xs font-bold text-amber-950 dark:text-amber-100'
+                              : 'min-h-9 px-3 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 dark:text-amber-200 dark:hover:bg-amber-900/50'
+                          }
+                        >
+                          {entry.label}
+                        </button>
+                        {onTogglePinScenario && (
+                          <button
+                            type="button"
+                            aria-label={`取消釘選「${entry.label}」`}
+                            onClick={() => onTogglePinScenario(resolved)}
+                            className="inline-flex min-h-9 w-8 items-center justify-center border-l border-amber-200 text-amber-700 transition hover:bg-amber-100 dark:border-amber-800 dark:text-amber-300 dark:hover:bg-amber-900/60"
+                          >
+                            <X className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {searchHistory.length > 0 && (
+              <div className="space-y-1.5" role="group" aria-label="最近查詢">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-500 dark:text-slate-400">
+                    <History className="h-3.5 w-3.5" aria-hidden="true" />
+                    最近查詢
+                  </span>
+                  {onClearSearchHistory && (
+                    <button
+                      type="button"
+                      onClick={onClearSearchHistory}
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      清除紀錄
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {searchHistory.map((entry) => {
+                    const resolved = resolveScenarioFromEntry(catalog, entry);
+                    if (!resolved) return null;
+                    return (
+                      <button
+                        key={`hist:${entry.merchantId ?? entry.scenarioId}`}
+                        type="button"
+                        onClick={() => handleChooseScenario(resolved)}
+                        className="min-h-8 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-slate-500"
+                      >
+                        {entry.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {!isSearching && (
           <div
             role="group"
@@ -464,16 +564,40 @@ export function LookupView({
       <div className="space-y-3">
         <div className="space-y-2">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <div>
-              <h2 className="text-base font-bold text-slate-950 dark:text-white">
-                {activeScenario
-                  ? `${activeScenario.label}・最佳刷卡組合`
-                  : '最佳刷卡組合'}
-              </h2>
-              {activeScenario && (
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  {formatScenarioMeta(activeScenario)}
-                </p>
+            <div className="flex items-start gap-2">
+              <div>
+                <h2 className="text-base font-bold text-slate-950 dark:text-white">
+                  {activeScenario
+                    ? `${activeScenario.label}・最佳刷卡組合`
+                    : '最佳刷卡組合'}
+                </h2>
+                {activeScenario && (
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    {formatScenarioMeta(activeScenario)}
+                  </p>
+                )}
+              </div>
+              {activeScenario && onTogglePinScenario && (
+                <button
+                  type="button"
+                  aria-label={
+                    isScenarioPinned(pinnedScenarios, activeScenario)
+                      ? `取消釘選「${activeScenario.label}」`
+                      : `釘選「${activeScenario.label}」至我的最愛`
+                  }
+                  aria-pressed={isScenarioPinned(pinnedScenarios, activeScenario)}
+                  onClick={() => onTogglePinScenario(activeScenario)}
+                  className={
+                    isScenarioPinned(pinnedScenarios, activeScenario)
+                      ? 'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-600 transition hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                      : 'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 transition hover:border-amber-300 hover:text-amber-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-500 dark:hover:border-amber-600 dark:hover:text-amber-300'
+                  }
+                >
+                  <Star
+                    className={`h-4 w-4 ${isScenarioPinned(pinnedScenarios, activeScenario) ? 'fill-current' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
               )}
             </div>
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">

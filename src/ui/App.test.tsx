@@ -1042,7 +1042,7 @@ describe('Top-level App UI Seam', () => {
     expect(richartCheckbox).not.toBeChecked();
 
     expect(catalogList).toHaveTextContent('國泰世華');
-    expect(catalogList).toHaveTextContent('2026-12-20');
+    expect(catalogList).toHaveTextContent('2026-12-21');
     expect(catalogList).toHaveTextContent('2026-07-01 ~ 2026-12-31');
 
     // Search catalog for '台新' -> filters down to Richart card and toggle it ON
@@ -1128,10 +1128,10 @@ describe('Top-level App UI Seam', () => {
     const unownedRegion = screen.getByRole('region', {
       name: '未持有卡片目錄最佳解',
     });
-    expect(unownedRegion).toHaveTextContent('永豐 DAWHO 大戶現金回饋卡');
-    expect(unownedRegion).toHaveTextContent('實體刷卡');
+    expect(unownedRegion).toHaveTextContent('永豐 SPORT 卡');
+    expect(unownedRegion).toHaveTextContent('Apple Pay');
     expect(unownedRegion).toHaveTextContent('5.0%');
-    expect(unownedRegion).toHaveTextContent('刷卡金');
+    expect(unownedRegion).toHaveTextContent('豐點');
 
     // Switching scenario updates the unowned reference card too
     await user.click(screen.getByRole('button', { name: '網購消費' }));
@@ -1213,7 +1213,12 @@ describe('Top-level App UI Seam', () => {
 
     // Return to LookupView: U Bear (3.0%) overtakes CUBE (now 2.0%)
     await user.click(within(primaryNav).getByRole('button', { name: '查回饋' }));
-    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
+    await user.click(
+      within(screen.getByRole('group', { name: '高頻消費場景捷徑' })).getByRole(
+        'button',
+        { name: '國內餐飲' },
+      ),
+    );
     const afterTierItems = within(
       screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
     ).getAllByRole('listitem');
@@ -1248,7 +1253,12 @@ describe('Top-level App UI Seam', () => {
     unmount();
     window.location.hash = '#/lookup';
     render(<App storage={storage} clock={clock} />);
-    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
+    await user.click(
+      within(screen.getByRole('group', { name: '高頻消費場景捷徑' })).getByRole(
+        'button',
+        { name: '國內餐飲' },
+      ),
+    );
     const persistedItems = within(
       screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
     ).getAllByRole('listitem');
@@ -1741,7 +1751,12 @@ describe('Top-level App UI Seam', () => {
     // Persists across remount
     unmount();
     render(<App storage={storage} clock={clock} />);
-    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
+    await user.click(
+      within(screen.getByRole('group', { name: '高頻消費場景捷徑' })).getByRole(
+        'button',
+        { name: '國內餐飲' },
+      ),
+    );
     expect(
       within(
         screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
@@ -1785,7 +1800,12 @@ describe('Top-level App UI Seam', () => {
     await user.click(
       within(remountedNav).getByRole('button', { name: '查回饋' }),
     );
-    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
+    await user.click(
+      within(screen.getByRole('group', { name: '高頻消費場景捷徑' })).getByRole(
+        'button',
+        { name: '國內餐飲' },
+      ),
+    );
     expect(
       within(
         screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
@@ -2674,5 +2694,61 @@ describe('Top-level App UI Seam', () => {
     const dialog = await screen.findByRole('dialog', { name: '確認匯入備份' });
     expect(dialog).toHaveTextContent('含資格設定卡數');
     expect(dialog).toHaveTextContent('1 張');
+  });
+
+  it('pins favorite scenarios, records recent search history across remounts, and clears history', async () => {
+    const user = userEvent.setup();
+    const storage = createPrepopulatedStorage(['cathay-cube', 'dbs-eco']);
+    const clock = createFixedClock('2026-12-21T12:00:00Z');
+
+    const { unmount } = render(<App storage={storage} clock={clock} />);
+
+    // Select a merchant via search -> adds to recent search history
+    const searchInput = screen.getByLabelText('搜尋消費場景或精選商家');
+    await user.type(searchInput, '全聯');
+    await user.click(
+      within(screen.getByRole('list', { name: '搜尋建議' })).getByRole('button', {
+        name: /全聯福利中心/,
+      }),
+    );
+
+    const historyGroup = screen.getByRole('group', { name: '最近查詢' });
+    expect(
+      within(historyGroup).getByRole('button', { name: '全聯福利中心' }),
+    ).toBeInTheDocument();
+
+    // Pin the active scenario to favorites
+    await user.click(
+      screen.getByRole('button', { name: '釘選「全聯福利中心」至我的最愛' }),
+    );
+    const pinnedGroup = screen.getByRole('group', { name: '我的最愛' });
+    expect(
+      within(pinnedGroup).getByRole('button', { name: '全聯福利中心' }),
+    ).toBeInTheDocument();
+
+    // Remount to confirm localStorage persistence
+    unmount();
+    render(<App storage={storage} clock={clock} />);
+    expect(
+      within(screen.getByRole('group', { name: '我的最愛' })).getByRole('button', {
+        name: '全聯福利中心',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('group', { name: '最近查詢' })).getByRole('button', {
+        name: '全聯福利中心',
+      }),
+    ).toBeInTheDocument();
+
+    // Clear history keeps favorites intact
+    await user.click(screen.getByRole('button', { name: '清除紀錄' }));
+    expect(
+      screen.queryByRole('group', { name: '最近查詢' }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole('group', { name: '我的最愛' })).getByRole('button', {
+        name: '全聯福利中心',
+      }),
+    ).toBeInTheDocument();
   });
 });

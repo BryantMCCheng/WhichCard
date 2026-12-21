@@ -18,9 +18,12 @@ import {
   loadCardQualifications,
   loadCurrencyValuations,
   loadCustomCards,
+  loadPinnedScenarios,
   loadRuleOverrides,
+  loadSearchHistory,
   loadWalletState,
   parseAndValidateBackup,
+  recordSearchHistory,
   resetRuleOverride,
   resolveCardQualifications,
   resolveCurrencyValuations,
@@ -30,7 +33,9 @@ import {
   saveCardQualifications,
   saveCurrencyValuations,
   saveCustomCards,
+  savePinnedScenarios,
   saveRuleOverrides,
+  saveSearchHistory,
   saveWalletState,
   searchCardCatalog,
   searchScenarios,
@@ -40,6 +45,7 @@ import {
   toIsoDate,
   toggleCardInWallet,
   toggleCardQualification,
+  togglePinnedScenario,
   upsertCustomCard,
   upsertRuleOverride,
   validateCardDefinition,
@@ -1329,10 +1335,10 @@ describe('Core Domain Seam: Wallet persistence and operations', () => {
       searchCardCatalog(SEED_CARD_CATALOG, '台新').map((c) => c.id),
     ).toEqual(['taishin-richart']);
 
-    // Space-tolerant match: 'j卡' matches '台北富邦 J 卡'
+    // Space-tolerant match: 'j卡' matches '台北富邦 J 卡' and '樂天 Panda J 卡'
     expect(
       searchCardCatalog(SEED_CARD_CATALOG, 'j卡').map((c) => c.id),
-    ).toEqual(['fubon-j']);
+    ).toEqual(['fubon-j', 'rakuten-pandaj']);
 
     // Multi-token match across issuer and card name
     expect(
@@ -2833,6 +2839,9 @@ describe('Core Domain Seam: Currency valuation persistence and resolution', () =
       'sinopac_feng_points',
       'costco_dollars',
       'cash_points',
+      'openpoint',
+      'n_points',
+      'p_coins',
       'miles',
       'promo_points',
     ]);
@@ -2879,6 +2888,9 @@ describe('Core Domain Seam: Currency valuation persistence and resolution', () =
       sinopac_feng_points: 1,
       costco_dollars: 1,
       cash_points: 1,
+      openpoint: 1,
+      n_points: 1,
+      p_coins: 1,
       miles: 0.7,
       promo_points: 1,
     });
@@ -3850,6 +3862,8 @@ describe('JSON backup export, validation, and restore', () => {
       customCardCount: 1,
       ruleOverrideCount: 1,
       valuationOverrideCount: 2,
+      pinnedScenarioCount: 0,
+      searchHistoryCount: 0,
     });
 
     // Restore into a completely fresh empty storage
@@ -4041,8 +4055,8 @@ describe('JSON backup export, validation, and restore', () => {
 });
 
 describe('Core Domain Seam: Taiwan Flagship Catalog & Checkout Regressions (#11)', () => {
-  it('ships 15 valid curated flagship Taiwan credit cards with version, verifiedAt, and rule validity metadata', () => {
-    expect(SEED_CARD_CATALOG.cards).toHaveLength(15);
+  it('ships 33 valid curated flagship Taiwan credit cards with version, verifiedAt, and rule validity metadata', () => {
+    expect(SEED_CARD_CATALOG.cards).toHaveLength(33);
 
     const cardIds = SEED_CARD_CATALOG.cards.map((c) => c.id);
     expect(cardIds).toEqual(
@@ -4062,6 +4076,24 @@ describe('Core Domain Seam: Taiwan Flagship Catalog & Checkout Regressions (#11)
         'ctbc-linepay',
         'hsbc-liveplus-diamond',
         'hsbc-travel-signature',
+        'ctbc-uniopen',
+        'kgi-mbuy',
+        'mega-esec',
+        'mega-lido',
+        'mega-bt21',
+        'ubot-linebank',
+        'scb-linebank',
+        'nextbank-debit',
+        'firstbank-ileo',
+        'chb-mybuy',
+        'rakuten-pandaj',
+        'esun-pi',
+        'feib-lejia',
+        'dbs-aov',
+        'hsbc-travel-infinite',
+        'esun-starlux-world',
+        'cathay-eva-infinite',
+        'ctbc-ci-infinite',
       ]),
     );
 
@@ -4344,6 +4376,142 @@ describe('Core Domain Seam: Taiwan Flagship Catalog & Checkout Regressions (#11)
     ]);
     expect(toIsoDate(createFixedClock('2026-08-15T23:59:59Z'))).toBe('2026-08-15');
     expect(toIsoDate(new Date('invalid'))).toBe('');
+  });
+
+  it('models sinopac-dawho accurately across all three tiers (大大 / 大戶 / 大戶 Plus) on general spend', () => {
+    const clock = createFixedClock('2026-12-21T12:00:00Z');
+    const domesticGeneral = SEED_CARD_CATALOG.scenarios.find(
+      (s) => s.id === 'domestic_general',
+    )!;
+    const foreignGeneral = SEED_CARD_CATALOG.scenarios.find(
+      (s) => s.id === 'foreign_in_person',
+    )!;
+
+    // 1. 大大 (default): domestic 1%, foreign 2%, unlimited
+    const dadaDom = evaluateRewards({
+      scenario: domesticGeneral,
+      catalog: SEED_CARD_CATALOG,
+      wallet: { cardIds: ['sinopac-dawho'] },
+      clock,
+    });
+    expect(dadaDom.topCombos[0]).toMatchObject({
+      cardId: 'sinopac-dawho',
+      effectiveReturnRate: 1,
+      spendCeilingTwd: null,
+    });
+    const dadaFx = evaluateRewards({
+      scenario: foreignGeneral,
+      catalog: SEED_CARD_CATALOG,
+      wallet: { cardIds: ['sinopac-dawho'] },
+      clock,
+    });
+    expect(dadaFx.topCombos[0]?.effectiveReturnRate).toBe(2);
+
+    // 2. 大戶: domestic 3.5% (1% + 2.5%), foreign 4.5% (2% + 2.5%), cap 400 -> ceiling 16,000
+    const tierDom = evaluateRewards({
+      scenario: domesticGeneral,
+      catalog: SEED_CARD_CATALOG,
+      wallet: {
+        cardIds: ['sinopac-dawho'],
+        cardQualifications: { 'sinopac-dawho': ['dawho-tier'] },
+      },
+      spendAmount: 20000,
+      clock,
+    });
+    expect(tierDom.topCombos[0]).toMatchObject({
+      cardId: 'sinopac-dawho',
+      headlineReturnRate: 3.5,
+      spendCeilingTwd: 16000,
+      estimatedRewardTwd: 600,
+    });
+    const tierFx = evaluateRewards({
+      scenario: foreignGeneral,
+      catalog: SEED_CARD_CATALOG,
+      wallet: {
+        cardIds: ['sinopac-dawho'],
+        cardQualifications: { 'sinopac-dawho': ['dawho-tier'] },
+      },
+      clock,
+    });
+    expect(tierFx.topCombos[0]?.effectiveReturnRate).toBe(4.5);
+
+    // 3. 大戶 Plus: domestic 5% (1% + 4%), foreign 6% (2% + 4%), cap 1,000 -> ceiling 25,000
+    const plusDom = evaluateRewards({
+      scenario: domesticGeneral,
+      catalog: SEED_CARD_CATALOG,
+      wallet: {
+        cardIds: ['sinopac-dawho'],
+        cardQualifications: { 'sinopac-dawho': ['dawho-plus'] },
+      },
+      spendAmount: 30000,
+      clock,
+    });
+    expect(plusDom.topCombos[0]).toMatchObject({
+      cardId: 'sinopac-dawho',
+      headlineReturnRate: 5,
+      spendCeilingTwd: 25000,
+      estimatedRewardTwd: 1300,
+    });
+    const plusFx = evaluateRewards({
+      scenario: foreignGeneral,
+      catalog: SEED_CARD_CATALOG,
+      wallet: {
+        cardIds: ['sinopac-dawho'],
+        cardQualifications: { 'sinopac-dawho': ['dawho-plus'] },
+      },
+      clock,
+    });
+    expect(plusFx.topCombos[0]?.effectiveReturnRate).toBe(6);
+  });
+
+  it('persists pinned scenarios and deduplicated search history (max 10) and round-trips through backup', () => {
+    const storage = createMemoryStorage();
+    const clock = createFixedClock('2026-12-21T12:00:00Z');
+    const sc0 = SEED_CARD_CATALOG.scenarios[0]!;
+    const sc1 = SEED_CARD_CATALOG.scenarios[1]!;
+
+    let pinned = togglePinnedScenario([], sc0, clock);
+    pinned = togglePinnedScenario(pinned, sc1, clock);
+    expect(pinned.map((p) => p.scenarioId)).toEqual([sc1.id, sc0.id]);
+    pinned = togglePinnedScenario(pinned, sc0, clock);
+    expect(pinned.map((p) => p.scenarioId)).toEqual([sc1.id]);
+    savePinnedScenarios(storage, pinned);
+    expect(loadPinnedScenarios(storage)).toEqual(pinned);
+
+    let history = recordSearchHistory([], sc0, clock);
+    history = recordSearchHistory(history, sc1, clock);
+    history = recordSearchHistory(history, sc0, clock);
+    expect(history.map((h) => h.scenarioId)).toEqual([sc0.id, sc1.id]);
+
+    for (let i = 0; i < 12; i += 1) {
+      history = recordSearchHistory(
+        history,
+        {
+          id: `dyn-${i}`,
+          label: `場景 ${i}`,
+          category: 'general',
+          region: 'domestic',
+          channel: 'in_person',
+        },
+        clock,
+      );
+    }
+    expect(history).toHaveLength(10);
+    expect(history[0]?.scenarioId).toBe('dyn-11');
+    saveSearchHistory(storage, history);
+    expect(loadSearchHistory(storage)).toEqual(history);
+
+    const backup = createBackupPayload(storage, clock);
+    const parsed = parseAndValidateBackup(serializeBackup(backup));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.summary.pinnedScenarioCount).toBe(1);
+      expect(parsed.summary.searchHistoryCount).toBe(10);
+      const fresh = createMemoryStorage();
+      applyBackup(fresh, parsed.backup);
+      expect(loadPinnedScenarios(fresh)).toEqual(pinned);
+      expect(loadSearchHistory(fresh)).toEqual(history);
+    }
   });
 });
 

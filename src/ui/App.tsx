@@ -12,9 +12,12 @@ import {
   loadCardQualifications,
   loadCurrencyValuations,
   loadCustomCards,
+  loadPinnedScenarios,
   loadRuleOverrides,
+  loadSearchHistory,
   loadWalletState,
   merchantToScenario,
+  recordSearchHistory,
   resetRuleOverride,
   resolveCardQualifications,
   resolveCurrencyValuations,
@@ -23,12 +26,15 @@ import {
   saveCardQualifications,
   saveCurrencyValuations,
   saveCustomCards,
+  savePinnedScenarios,
   saveRuleOverrides,
+  saveSearchHistory,
   saveWalletState,
   serializeBackup,
   setCurrencyValuation,
   toggleCardInWallet,
   toggleCardQualification,
+  togglePinnedScenario,
   upsertCustomCard,
   upsertRuleOverride,
   type BackupPayload,
@@ -36,7 +42,9 @@ import {
   type CardDefinition,
   type Clock,
   type PaymentMethod,
+  type PinnedScenarioEntry,
   type RuleOverrideMap,
+  type SearchHistoryEntry,
   type SpendingScenario,
   type StorageAdapter,
   type Wallet,
@@ -105,6 +113,14 @@ export function App({
     loadRuleOverrides(storage),
   );
 
+  const [pinnedScenarios, setPinnedScenarios] = useState<PinnedScenarioEntry[]>(
+    () => loadPinnedScenarios(storage),
+  );
+
+  const [searchHistory, setSearchHistory] = useState<SearchHistoryEntry[]>(() =>
+    loadSearchHistory(storage),
+  );
+
   const { catalog, cardStatuses } = useMemo(
     () => resolveEffectiveCatalog(builtInCatalog, customCards, ruleOverrides),
     [builtInCatalog, customCards, ruleOverrides],
@@ -171,6 +187,8 @@ export function App({
       setRuleOverrides(applied.ruleOverrides);
       setCustomCards(applied.customCards);
       setCurrencyValuationOverrides(applied.valuations);
+      setPinnedScenarios(applied.pinnedScenarios);
+      setSearchHistory(applied.searchHistory);
     },
     [storage],
   );
@@ -346,6 +364,11 @@ export function App({
 
   const handleSelectScenario = (scenario: SpendingScenario) => {
     setSelectedScenario(scenario);
+    setSearchHistory((prev) => {
+      const next = recordSearchHistory(prev, scenario, clock);
+      saveSearchHistory(storage, next);
+      return next;
+    });
     if (
       paymentMethodFilter &&
       !getChannelPaymentMethods(scenario.channel).includes(paymentMethodFilter)
@@ -353,6 +376,22 @@ export function App({
       setPaymentMethodFilter(null);
     }
   };
+
+  const handleTogglePinScenario = useCallback(
+    (scenario: SpendingScenario) => {
+      setPinnedScenarios((prev) => {
+        const next = togglePinnedScenario(prev, scenario, clock);
+        savePinnedScenarios(storage, next);
+        return next;
+      });
+    },
+    [clock, storage],
+  );
+
+  const handleClearSearchHistory = useCallback(() => {
+    setSearchHistory([]);
+    saveSearchHistory(storage, []);
+  }, [storage]);
 
   const activeScenario = useMemo(() => {
     if (!selectedScenario) {
@@ -473,6 +512,10 @@ export function App({
             quickShortcuts={quickShortcuts}
             activeScenario={activeScenario}
             onSelectScenario={handleSelectScenario}
+            pinnedScenarios={pinnedScenarios}
+            onTogglePinScenario={handleTogglePinScenario}
+            searchHistory={searchHistory}
+            onClearSearchHistory={handleClearSearchHistory}
             spendAmountInput={spendAmountInput}
             onChangeSpendAmountInput={setSpendAmountInput}
             evaluatedSpendAmount={evaluation?.spendAmount}

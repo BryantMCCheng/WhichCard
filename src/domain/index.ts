@@ -1,4 +1,21 @@
 export {
+  MAX_SEARCH_HISTORY,
+  PINNED_SCENARIOS_STORAGE_KEY,
+  SEARCH_HISTORY_STORAGE_KEY,
+  isScenarioPinned,
+  loadPinnedScenarios,
+  loadSearchHistory,
+  recordSearchHistory,
+  resolveScenarioFromEntry,
+  savePinnedScenarios,
+  saveSearchHistory,
+  togglePinnedScenario,
+} from './lookupHistory';
+export type {
+  PinnedScenarioEntry,
+  SearchHistoryEntry,
+} from './lookupHistory';
+export {
   BACKUP_FORMAT_VERSION,
   applyBackup,
   createBackupPayload,

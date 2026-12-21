@@ -1,0 +1,50 @@
+name: Daily Card Rule Watcher
+
+on:
+  schedule:
+    # 每日 UTC 00:00（台灣時間 08:00）執行
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run daily catalog watcher
+        id: watch
+        run: node scripts/watch-catalog.mjs
+
+      - name: Commit updated watch snapshot
+        run: |
+          if [ -n "$(git status --porcelain .github/catalog-watch-state.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .github/catalog-watch-state.json
+            git commit -m "chore(watch): update catalog watch snapshot [skip ci]"
+            git push
+          fi
+
+      - name: Open or update catalog-update issue on alerts
+        if: steps.watch.outputs.has_alerts == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TITLE="每日權益監控提醒：偵測到卡片規則異動或即將到期"
+          EXISTING=$(gh issue list --label "catalog-update" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING" ]; then
+            gh issue edit "$EXISTING" --body-file watch-report.md
+          else
+            gh issue create --title "$TITLE" --label "catalog-update" --body-file watch-report.md
+          fi

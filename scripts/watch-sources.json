@@ -1,0 +1,61 @@
+{
+  "expiryWarningDays": 14,
+  "bankOverviewSources": [
+    {
+      "issuer": "國泰世華",
+      "url": "https://www.cathaybk.com.tw/cathaybk/personal/credit-card/card/introduction/"
+    },
+    {
+      "issuer": "玉山銀行",
+      "url": "https://www.esunbank.com/zh-tw/personal/credit-card/intro/card-list"
+    },
+    {
+      "issuer": "台新銀行",
+      "url": "https://www.taishinbank.com.tw/TSB/personal/credit/intro/overview/"
+    },
+    {
+      "issuer": "永豐銀行",
+      "url": "https://dawho.tw/hot/dawhocard/"
+    },
+    {
+      "issuer": "台北富邦",
+      "url": "https://www.fubon.com/banking/personal/credit_card/introduction/introduction.htm"
+    },
+    {
+      "issuer": "聯邦銀行",
+      "url": "https://card.ubot.com.tw/eCardWeb/cardInfo.aspx"
+    },
+    {
+      "issuer": "星展銀行",
+      "url": "https://www.dbs.com.tw/personal-zh/cards/default.page"
+    },
+    {
+      "issuer": "中國信託",
+      "url": "https://www.ctbcbank.com/twrbo/zh_tw/cc_index.html"
+    },
+    {
+      "issuer": "匯豐銀行",
+      "url": "https://www.hsbc.com.tw/credit-cards/"
+    },
+    {
+      "issuer": "兆豐銀行",
+      "url": "https://www.megabank.com.tw/personal/credit-card/card/overview"
+    },
+    {
+      "issuer": "凱基銀行",
+      "url": "https://www.kgibank.com.tw/zh-tw/personal/credit-card"
+    },
+    {
+      "issuer": "第一銀行",
+      "url": "https://card.firstbank.com.tw/"
+    },
+    {
+      "issuer": "樂天信用卡",
+      "url": "https://card.rakuten.com.tw/"
+    },
+    {
+      "issuer": "遠東商銀",
+      "url": "https://www.feib.com.tw/creditcard/"
+    }
+  ]
+}

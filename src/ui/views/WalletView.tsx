@@ -1,13 +1,26 @@
-import { Check, CreditCard, Search, Sparkles, X } from 'lucide-react';
+import {
+  Check,
+  CreditCard,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   resolveCardQualifications,
   searchCardCatalog,
   summarizeCardRuleValidity,
   type CardCatalog,
+  type CardCatalogStatus,
+  type CardDefinition,
   type CardQualification,
   type Clock,
 } from '../../domain';
+import { CardEditor, type CardEditorMode } from './CardEditor';
 
 export interface WalletViewProps {
   catalog: CardCatalog;
@@ -17,6 +30,11 @@ export interface WalletViewProps {
   onLoadSampleWallet: () => void;
   cardQualifications?: Record<string, string[]>;
   onToggleQualification?: (cardId: string, qualificationId: string) => void;
+  cardStatuses?: Record<string, CardCatalogStatus>;
+  onSaveCustomCard?: (card: CardDefinition) => void;
+  onDeleteCustomCard?: (cardId: string) => void;
+  onSaveRuleOverride?: (cardId: string, overriddenCard: CardDefinition) => void;
+  onResetRuleOverride?: (cardId: string) => void;
 }
 
 interface QualificationGroup {
@@ -62,8 +80,19 @@ export function WalletView({
   onLoadSampleWallet,
   cardQualifications,
   onToggleQualification,
+  cardStatuses,
+  onSaveCustomCard,
+  onDeleteCustomCard,
+  onSaveRuleOverride,
+  onResetRuleOverride,
 }: WalletViewProps) {
   const [query, setQuery] = useState('');
+  const [editorState, setEditorState] = useState<{
+    mode: CardEditorMode;
+    card?: CardDefinition;
+  } | null>(null);
+
+  const todayIso = useMemo(() => clock.now().toISOString().slice(0, 10), [clock]);
 
   const walletIdSet = useMemo(() => new Set(walletCardIds), [walletCardIds]);
   const ownedCount = useMemo(
@@ -75,6 +104,15 @@ export function WalletView({
     () => searchCardCatalog(catalog, query),
     [catalog, query],
   );
+
+  const handleEditorSave = (savedCard: CardDefinition) => {
+    if (editorState?.mode === 'override' && editorState.card) {
+      onSaveRuleOverride?.(editorState.card.id, savedCard);
+    } else {
+      onSaveCustomCard?.(savedCard);
+    }
+    setEditorState(null);
+  };
 
   return (
     <section aria-label="我的卡包" className="space-y-5">
@@ -88,17 +126,39 @@ export function WalletView({
           </p>
         </div>
 
-        {ownedCount === 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {ownedCount === 0 && (
+            <button
+              type="button"
+              onClick={onLoadSampleWallet}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-emerald-700 bg-emerald-600 px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700 dark:border-emerald-400 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+            >
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              載入範例卡包
+            </button>
+          )}
           <button
             type="button"
-            onClick={onLoadSampleWallet}
-            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-emerald-700 bg-emerald-600 px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700 dark:border-emerald-400 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+            onClick={() => setEditorState({ mode: 'create' })}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:bg-slate-800 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
           >
-            <Sparkles className="h-4 w-4" aria-hidden="true" />
-            載入範例卡包
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            新增自訂卡片
           </button>
-        )}
+        </div>
       </div>
+
+      {editorState && (
+        <CardEditor
+          key={`${editorState.mode}-${editorState.card?.id ?? 'new'}`}
+          mode={editorState.mode}
+          catalog={catalog}
+          initialCard={editorState.card}
+          todayIso={todayIso}
+          onSave={handleEditorSave}
+          onCancel={() => setEditorState(null)}
+        />
+      )}
 
       <div className="relative">
         <Search
@@ -141,6 +201,12 @@ export function WalletView({
           {filteredCards.map((card) => {
             const isOwned = walletIdSet.has(card.id);
             const validity = summarizeCardRuleValidity(card, clock);
+            const status = cardStatuses?.[card.id];
+            const isCustom = Boolean(status?.isCustom);
+            const isOverridden = Boolean(status?.isOverridden);
+            const hasNewerBuiltInVersion = Boolean(
+              status?.hasNewerBuiltInVersion,
+            );
             const qualifications = card.qualifications ?? [];
             const activeQualSet = new Set(
               resolveCardQualifications(card, cardQualifications),
@@ -185,6 +251,21 @@ export function WalletView({
                         >
                           {isOwned ? '已加入卡包' : '未持有'}
                         </span>
+                        {isCustom && (
+                          <span className="inline-flex items-center rounded-md bg-sky-100 px-2 py-0.5 text-[11px] font-bold text-sky-800 dark:bg-sky-950 dark:text-sky-300">
+                            自訂卡片
+                          </span>
+                        )}
+                        {isOverridden && (
+                          <span className="inline-flex items-center rounded-md bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">
+                            已自訂覆寫
+                          </span>
+                        )}
+                        {hasNewerBuiltInVersion && (
+                          <span className="inline-flex items-center rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900 dark:bg-amber-950 dark:text-amber-300">
+                            內建目錄已有較新版本
+                          </span>
+                        )}
                         {validity.hasExpiredRule && (
                           <span className="inline-flex items-center rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
                             部分規則已過期
@@ -220,6 +301,54 @@ export function WalletView({
                     </div>
                   </div>
                 </label>
+
+                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditorState({
+                        mode: isCustom ? 'edit-custom' : 'override',
+                        card,
+                      })
+                    }
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-slate-500"
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    編輯規則
+                  </button>
+
+                  {isOverridden && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (editorState?.card?.id === card.id) {
+                          setEditorState(null);
+                        }
+                        onResetRuleOverride?.(card.id);
+                      }}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-900/60"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      還原為最新內建規則
+                    </button>
+                  )}
+
+                  {isCustom && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (editorState?.card?.id === card.id) {
+                          setEditorState(null);
+                        }
+                        onDeleteCustomCard?.(card.id);
+                      }}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300 dark:hover:bg-rose-900/60"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      刪除
+                    </button>
+                  )}
+                </div>
 
                 {isOwned && qualifications.length > 0 && (
                   <div className="mt-3.5 space-y-3 border-t border-slate-100 pt-3.5 dark:border-slate-800">

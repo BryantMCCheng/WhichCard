@@ -7,6 +7,20 @@ export {
 } from './scenarios';
 export { createFixedClock, createMemoryStorage } from './adapters';
 export {
+  CUSTOM_CARDS_STORAGE_KEY,
+  RULE_OVERRIDES_STORAGE_KEY,
+  deleteCustomCard,
+  loadCustomCards,
+  loadRuleOverrides,
+  resetRuleOverride,
+  resolveEffectiveCatalog,
+  saveCustomCards,
+  saveRuleOverrides,
+  upsertCustomCard,
+  upsertRuleOverride,
+  validateCardDefinition,
+} from './customCards';
+export {
   CARD_QUALIFICATIONS_STORAGE_KEY,
   loadCardQualifications,
   resolveCardQualifications,
@@ -28,10 +42,13 @@ export type {
   BonusMode,
   CapPeriod,
   CardCatalog,
+  CardCatalogStatus,
   CardDefinition,
   CardQualification,
+  CardValidationResult,
   CardValiditySummary,
   Clock,
+  EffectiveCatalogResult,
   EvaluateRewardsInput,
   EvaluateRewardsResult,
   ForeignTransactionFeeInfo,
@@ -46,6 +63,8 @@ export type {
   RewardLayer,
   RewardRule,
   RuleBreakdown,
+  RuleOverride,
+  RuleOverrideMap,
   RuleValidity,
   ScenarioSearchMatch,
   ScenarioSearchResult,

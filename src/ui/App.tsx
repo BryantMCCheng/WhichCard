@@ -2,21 +2,32 @@ import { Moon, Search, Settings, Sun, Wallet as WalletIcon } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react';
 import { SAMPLE_WALLET, SEED_CARD_CATALOG } from '../data';
 import {
+  deleteCustomCard,
   evaluateRewards,
   getChannelPaymentMethods,
   getQuickShortcuts,
   loadCardQualifications,
+  loadCustomCards,
+  loadRuleOverrides,
   loadWalletState,
   merchantToScenario,
+  resetRuleOverride,
   resolveCardQualifications,
+  resolveEffectiveCatalog,
   resolveSampleWallet,
   saveCardQualifications,
+  saveCustomCards,
+  saveRuleOverrides,
   saveWalletState,
   toggleCardInWallet,
   toggleCardQualification,
+  upsertCustomCard,
+  upsertRuleOverride,
   type CardCatalog,
+  type CardDefinition,
   type Clock,
   type PaymentMethod,
+  type RuleOverrideMap,
   type SpendingScenario,
   type StorageAdapter,
   type Wallet,
@@ -59,7 +70,7 @@ export function App({
     () => providedClock ?? createSystemClock(),
     [providedClock],
   );
-  const catalog = providedCatalog ?? SEED_CARD_CATALOG;
+  const builtInCatalog = providedCatalog ?? SEED_CARD_CATALOG;
 
   const [activeView, setActiveView] = useHashView();
   const {
@@ -76,6 +87,19 @@ export function App({
   const [cardQualifications, setCardQualifications] = useState<
     Record<string, string[]>
   >(() => loadCardQualifications(storage));
+
+  const [customCards, setCustomCards] = useState<CardDefinition[]>(() =>
+    loadCustomCards(storage),
+  );
+
+  const [ruleOverrides, setRuleOverrides] = useState<RuleOverrideMap>(() =>
+    loadRuleOverrides(storage),
+  );
+
+  const { catalog, cardStatuses } = useMemo(
+    () => resolveEffectiveCatalog(builtInCatalog, customCards, ruleOverrides),
+    [builtInCatalog, customCards, ruleOverrides],
+  );
 
   const persistWalletState = useCallback(
     (nextState: WalletState) => {
@@ -133,6 +157,85 @@ export function App({
       });
     },
     [catalog.cards, storage],
+  );
+
+  const handleSaveCustomCard = useCallback(
+    (card: CardDefinition) => {
+      const isNew = !customCards.some((existing) => existing.id === card.id);
+      const nextCustomCards = upsertCustomCard(customCards, card);
+      setCustomCards(nextCustomCards);
+      saveCustomCards(storage, nextCustomCards);
+
+      if (isNew && !walletState.wallet.cardIds.includes(card.id)) {
+        persistWalletState({
+          wallet: {
+            cardIds: [...walletState.wallet.cardIds, card.id],
+          },
+          isInitialized: true,
+        });
+      }
+    },
+    [customCards, persistWalletState, storage, walletState.wallet.cardIds],
+  );
+
+  const handleDeleteCustomCard = useCallback(
+    (cardId: string) => {
+      const nextCustomCards = deleteCustomCard(customCards, cardId);
+      setCustomCards(nextCustomCards);
+      saveCustomCards(storage, nextCustomCards);
+
+      if (walletState.wallet.cardIds.includes(cardId)) {
+        persistWalletState({
+          wallet: {
+            cardIds: walletState.wallet.cardIds.filter((id) => id !== cardId),
+          },
+          isInitialized: walletState.isInitialized,
+        });
+      }
+
+      if (Object.prototype.hasOwnProperty.call(cardQualifications, cardId)) {
+        const nextQualifications = { ...cardQualifications };
+        delete nextQualifications[cardId];
+        setCardQualifications(nextQualifications);
+        saveCardQualifications(storage, nextQualifications);
+      }
+    },
+    [
+      cardQualifications,
+      customCards,
+      persistWalletState,
+      storage,
+      walletState.isInitialized,
+      walletState.wallet.cardIds,
+    ],
+  );
+
+  const handleSaveRuleOverride = useCallback(
+    (cardId: string, overriddenCard: CardDefinition) => {
+      const builtInCard = builtInCatalog.cards.find((c) => c.id === cardId);
+      if (!builtInCard) {
+        return;
+      }
+      const nextOverrides = upsertRuleOverride(
+        ruleOverrides,
+        builtInCard,
+        builtInCatalog.version,
+        overriddenCard,
+        clock,
+      );
+      setRuleOverrides(nextOverrides);
+      saveRuleOverrides(storage, nextOverrides);
+    },
+    [builtInCatalog.cards, builtInCatalog.version, clock, ruleOverrides, storage],
+  );
+
+  const handleResetRuleOverride = useCallback(
+    (cardId: string) => {
+      const nextOverrides = resetRuleOverride(ruleOverrides, cardId);
+      setRuleOverrides(nextOverrides);
+      saveRuleOverrides(storage, nextOverrides);
+    },
+    [ruleOverrides, storage],
   );
 
   const wallet: Wallet = useMemo(
@@ -318,6 +421,11 @@ export function App({
             onLoadSampleWallet={handleLoadSampleWallet}
             cardQualifications={cardQualifications}
             onToggleQualification={handleToggleQualification}
+            cardStatuses={cardStatuses}
+            onSaveCustomCard={handleSaveCustomCard}
+            onDeleteCustomCard={handleDeleteCustomCard}
+            onSaveRuleOverride={handleSaveRuleOverride}
+            onResetRuleOverride={handleResetRuleOverride}
           />
         )}
         {activeView === 'settings' && (

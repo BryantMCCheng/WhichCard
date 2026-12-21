@@ -1,21 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import { SAMPLE_WALLET, SEED_CARD_CATALOG } from '../data';
 import {
+  CUSTOM_CARDS_STORAGE_KEY,
+  RULE_OVERRIDES_STORAGE_KEY,
   createFixedClock,
   createMemoryStorage,
+  deleteCustomCard,
   evaluateRewards,
   getQuickShortcuts,
   loadCardQualifications,
+  loadCustomCards,
+  loadRuleOverrides,
   loadWalletState,
+  resetRuleOverride,
   resolveCardQualifications,
+  resolveEffectiveCatalog,
   resolveSampleWallet,
   saveCardQualifications,
+  saveCustomCards,
+  saveRuleOverrides,
   saveWalletState,
   searchCardCatalog,
   searchScenarios,
   summarizeCardRuleValidity,
   toggleCardInWallet,
   toggleCardQualification,
+  upsertCustomCard,
+  upsertRuleOverride,
+  validateCardDefinition,
   WALLET_STORAGE_KEY,
   type CardCatalog,
   type CardDefinition,
@@ -3014,6 +3026,282 @@ describe('Core Domain Seam: Switchable Plans, Card Qualifications, Foreign Fees,
       hasExpiredRules: true,
       expiredRuleIds: ['rb-base'],
     });
+  });
+});
+
+describe('Core Domain Seam: custom cards and rule overrides (ADR-0005)', () => {
+  it('persists custom cards separately, supports upsert/delete, and merges them into the effective catalog with isCustom status', () => {
+    const storage = createMemoryStorage();
+    expect(CUSTOM_CARDS_STORAGE_KEY).toBe('whichcard:custom-cards');
+    expect(loadCustomCards(storage)).toEqual([]);
+
+    const customCard: CardDefinition = {
+      id: 'custom-local-card',
+      name: '地方銀行簽帳卡',
+      issuer: '地方銀行',
+      verifiedAt: '2026-06-15',
+      supportedPaymentMethods: ['physical_card', 'line_pay'],
+      rules: [
+        {
+          id: 'custom-base',
+          label: '國內一般回饋',
+          layer: 'base',
+          ratePercent: 2.2,
+          currencyId: 'cashback',
+          regions: ['domestic'],
+        },
+      ],
+    };
+
+    const added = upsertCustomCard([], customCard);
+    saveCustomCards(storage, added);
+    expect(storage.getItem(CUSTOM_CARDS_STORAGE_KEY)).not.toBeNull();
+    expect(loadCustomCards(storage)).toEqual([customCard]);
+
+    const updated = upsertCustomCard(added, {
+      ...customCard,
+      name: '地方銀行御璽卡',
+    });
+    expect(updated).toHaveLength(1);
+    expect(updated[0]?.name).toBe('地方銀行御璽卡');
+
+    const effective = resolveEffectiveCatalog(sampleCatalog, updated, {});
+    expect(effective.catalog.cards).toHaveLength(sampleCatalog.cards.length + 1);
+    expect(effective.cardStatuses['custom-local-card']).toMatchObject({
+      isCustom: true,
+      isOverridden: false,
+      hasNewerBuiltInVersion: false,
+    });
+    expect(effective.cardStatuses['card-a']).toMatchObject({
+      isCustom: false,
+      isOverridden: false,
+      hasNewerBuiltInVersion: false,
+    });
+
+    const removed = deleteCustomCard(updated, 'custom-local-card');
+    saveCustomCards(storage, removed);
+    expect(loadCustomCards(storage)).toEqual([]);
+  });
+
+  it('persists rule overrides separately, detects newer built-in versions via per-card version or catalog fallback, and resets to latest built-in rule', () => {
+    const storage = createMemoryStorage();
+    const clock = createFixedClock('2026-06-15T00:00:00Z');
+    expect(RULE_OVERRIDES_STORAGE_KEY).toBe('whichcard:rule-overrides');
+    expect(loadRuleOverrides(storage)).toEqual({});
+
+    const builtInCardA = sampleCatalog.cards[0]!;
+    const builtInCardB = sampleCatalog.cards[1]!;
+    const cardWithoutExplicitVersion: CardDefinition = {
+      id: 'card-no-version',
+      name: '無卡版號卡',
+      issuer: '銀行 Z',
+      verifiedAt: '2026-01-01',
+      supportedPaymentMethods: ['physical_card'],
+      rules: [
+        {
+          id: 'z-base',
+          label: '基本 1%',
+          layer: 'base',
+          ratePercent: 1,
+          currencyId: 'cashback',
+        },
+      ],
+    };
+
+    const v1Catalog: CardCatalog = {
+      ...sampleCatalog,
+      version: 1,
+      cards: [...sampleCatalog.cards, cardWithoutExplicitVersion],
+    };
+
+    let overrides = upsertRuleOverride(
+      {},
+      builtInCardA,
+      v1Catalog.version,
+      {
+        ...builtInCardA,
+        rules: [
+          {
+            id: 'a-override-base',
+            label: '個人覆寫 5%',
+            layer: 'base',
+            ratePercent: 5,
+            currencyId: 'cashback',
+          },
+        ],
+      },
+      clock,
+    );
+    overrides = upsertRuleOverride(
+      overrides,
+      builtInCardB,
+      v1Catalog.version,
+      {
+        ...builtInCardB,
+        name: '卡片 B（微調）',
+      },
+      clock,
+    );
+    overrides = upsertRuleOverride(
+      overrides,
+      cardWithoutExplicitVersion,
+      v1Catalog.version,
+      {
+        ...cardWithoutExplicitVersion,
+        rules: [
+          {
+            id: 'z-override',
+            label: '個人覆寫 4%',
+            layer: 'base',
+            ratePercent: 4,
+            currencyId: 'cashback',
+          },
+        ],
+      },
+      clock,
+    );
+
+    saveRuleOverrides(storage, overrides);
+    const reloaded = loadRuleOverrides(storage);
+    expect(reloaded['card-a']).toMatchObject({
+      cardId: 'card-a',
+      baseCatalogVersion: 1,
+      baseCardVersion: 1,
+      updatedAt: '2026-06-15',
+    });
+
+    // Same catalog version -> overridden, not newer
+    const v1Effective = resolveEffectiveCatalog(v1Catalog, [], reloaded);
+    expect(v1Effective.cardStatuses['card-a']).toMatchObject({
+      isOverridden: true,
+      hasNewerBuiltInVersion: false,
+      isCustom: false,
+    });
+    expect(
+      v1Effective.catalog.cards.find((c) => c.id === 'card-a')?.rules[0]
+        ?.ratePercent,
+    ).toBe(5);
+
+    // Catalog v2: card-a bumped to v2, card-b stays explicit v1, card-no-version inherits catalog v2
+    const v2Catalog: CardCatalog = {
+      ...v1Catalog,
+      version: 2,
+      updatedAt: '2026-07-01',
+      cards: v1Catalog.cards.map((card) => {
+        if (card.id === 'card-a') {
+          return {
+            ...card,
+            version: 2,
+            rules: [
+              {
+                id: 'a-v2-base',
+                label: '新版內建 3%',
+                layer: 'base',
+                ratePercent: 3,
+                currencyId: 'cashback',
+              },
+            ],
+          };
+        }
+        return card;
+      }),
+    };
+
+    const v2Effective = resolveEffectiveCatalog(v2Catalog, [], reloaded);
+    // Preserves user override for card-a and flags newer built-in version
+    expect(v2Effective.cardStatuses['card-a']).toMatchObject({
+      isOverridden: true,
+      hasNewerBuiltInVersion: true,
+      builtInVersion: 2,
+      baseCardVersion: 1,
+      baseCatalogVersion: 1,
+    });
+    expect(
+      v2Effective.catalog.cards.find((c) => c.id === 'card-a')?.rules[0]
+        ?.ratePercent,
+    ).toBe(5);
+    // Untouched card-b with explicit version 1 is NOT falsely flagged
+    expect(v2Effective.cardStatuses['card-b']).toMatchObject({
+      isOverridden: true,
+      hasNewerBuiltInVersion: false,
+      builtInVersion: 1,
+    });
+    // Card without explicit version falls back to catalog.version (2 > 1)
+    expect(v2Effective.cardStatuses['card-no-version']).toMatchObject({
+      isOverridden: true,
+      hasNewerBuiltInVersion: true,
+      builtInVersion: 2,
+      baseCardVersion: 1,
+    });
+
+    // 1-click reset clears override and immediately exposes latest v2 built-in rule
+    const afterReset = resetRuleOverride(reloaded, 'card-a');
+    saveRuleOverrides(storage, afterReset);
+    const resetEffective = resolveEffectiveCatalog(
+      v2Catalog,
+      [],
+      loadRuleOverrides(storage),
+    );
+    expect(resetEffective.cardStatuses['card-a']).toMatchObject({
+      isOverridden: false,
+      hasNewerBuiltInVersion: false,
+    });
+    expect(
+      resetEffective.catalog.cards.find((c) => c.id === 'card-a')?.rules[0]
+        ?.ratePercent,
+    ).toBe(3);
+  });
+
+  it('validates card definitions against missing names, negative rates/caps/thresholds/fees, empty rule labels, and inverted validity dates', () => {
+    const validCard: CardDefinition = {
+      id: 'custom-valid',
+      name: '我的神卡',
+      issuer: '某銀行',
+      verifiedAt: '2026-06-15',
+      supportedPaymentMethods: ['physical_card'],
+      foreignTransactionFeePercent: 1.5,
+      rules: [
+        {
+          id: 'r1',
+          label: '國內基本回饋',
+          layer: 'base',
+          ratePercent: 1,
+          currencyId: 'cashback',
+          rewardCap: { amount: 300, period: 'monthly' },
+          minSpendTwd: 500,
+          validity: { validFrom: '2026-01-01', validTo: '2026-12-31' },
+        },
+      ],
+    };
+    expect(validateCardDefinition(validCard)).toEqual({
+      valid: true,
+      errors: [],
+    });
+
+    const invalidCard: CardDefinition = {
+      ...validCard,
+      name: '   ',
+      foreignTransactionFeePercent: -0.5,
+      rules: [
+        {
+          id: 'r-bad',
+          label: '   ',
+          layer: 'bonus',
+          ratePercent: -2,
+          currencyId: 'cashback',
+          rewardCap: { amount: -100, period: 'monthly' },
+          minSpendTwd: -50,
+          validity: { validFrom: '2026-12-31', validTo: '2026-01-01' },
+        },
+      ],
+    };
+    const invalidResult = validateCardDefinition(invalidCard);
+    expect(invalidResult.valid).toBe(false);
+    expect(invalidResult.errors.length).toBeGreaterThanOrEqual(5);
+    expect(invalidResult.errors.some((e) => e.includes('卡名'))).toBe(true);
+    expect(invalidResult.errors.some((e) => e.includes('回饋率'))).toBe(true);
+    expect(invalidResult.errors.some((e) => e.includes('回饋上限'))).toBe(true);
+    expect(invalidResult.errors.some((e) => e.includes('效期'))).toBe(true);
   });
 });
 

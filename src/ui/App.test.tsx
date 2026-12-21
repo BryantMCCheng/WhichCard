@@ -1444,4 +1444,344 @@ describe('Top-level App UI Seam', () => {
     expect(expiredDayItems[1]).toHaveTextContent('全年權益卡');
     expect(expiredDayItems[1]).not.toHaveTextContent('權益已過期／待確認');
   });
+
+  it('adds, validates, edits, persists, and deletes a standalone custom card via the progressive editor in WalletView', async () => {
+    const user = userEvent.setup();
+    const storage = createPrepopulatedStorage(SAMPLE_WALLET.cardIds);
+    const clock = createFixedClock('2026-06-15T12:00:00Z');
+
+    const { unmount } = render(<App storage={storage} clock={clock} />);
+
+    // Navigate to WalletView
+    const primaryNav = screen.getByRole('navigation', { name: '主導覽' });
+    await user.click(within(primaryNav).getByRole('button', { name: '我的卡包' }));
+
+    // Open progressive editor for a new custom card
+    await user.click(screen.getByRole('button', { name: '新增自訂卡片' }));
+    const editor = screen.getByRole('form', { name: '新增自訂卡片' });
+
+    // Validation: empty card name & negative domestic rate block saving
+    const domesticInput = within(editor).getByLabelText('國內基本回饋 (%)');
+    await user.clear(domesticInput);
+    await user.type(domesticInput, '-1');
+    await user.click(within(editor).getByRole('button', { name: '儲存卡片' }));
+
+    const alert = within(editor).getByRole('alert');
+    expect(alert).toHaveTextContent('卡名');
+    expect(alert).toHaveTextContent('回饋率');
+
+    // Fill concise default fields + quick bonus rule
+    await user.type(within(editor).getByLabelText('卡名'), '我的地方神卡');
+    await user.type(within(editor).getByLabelText('發卡行'), '地方銀行');
+    await user.clear(domesticInput);
+    await user.type(domesticInput, '1.5');
+    const foreignInput = within(editor).getByLabelText('海外基本回饋 (%)');
+    await user.clear(foreignInput);
+    await user.type(foreignInput, '3');
+
+    await user.click(within(editor).getByRole('button', { name: '新增條件加碼' }));
+    await user.type(within(editor).getByLabelText('加碼規則 1 名稱'), '餐飲限時加碼');
+    await user.selectOptions(
+      within(editor).getByLabelText('加碼規則 1 類別'),
+      'dining',
+    );
+    const bonusRateInput = within(editor).getByLabelText('加碼規則 1 回饋率 (%)');
+    await user.clear(bonusRateInput);
+    await user.type(bonusRateInput, '4');
+    await user.type(within(editor).getByLabelText('加碼規則 1 上限'), '500');
+
+    await user.click(within(editor).getByRole('button', { name: '儲存卡片' }));
+
+    // Custom card appears in WalletView as owned + badged 自訂卡片
+    const cardList = screen.getByRole('list', { name: '卡片目錄列表' });
+    const customRow = within(cardList)
+      .getByText('我的地方神卡')
+      .closest('li') as HTMLElement;
+    expect(customRow).toHaveTextContent('自訂卡片');
+    expect(customRow).toHaveTextContent('已加入卡包');
+
+    // Immediately ranked #1 in LookupView for 國內餐飲 (1.5% + 4% = 5.5%)
+    await user.click(within(primaryNav).getByRole('button', { name: '查回饋' }));
+    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
+    const lookupItems = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem');
+    expect(lookupItems[0]).toHaveTextContent('我的地方神卡');
+    expect(lookupItems[0]).toHaveTextContent('5.5%');
+
+    // Persists across remount
+    unmount();
+    render(<App storage={storage} clock={clock} />);
+    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
+    expect(
+      within(
+        screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+      ).getAllByRole('listitem')[0],
+    ).toHaveTextContent('我的地方神卡');
+
+    // Edit custom card in WalletView
+    const remountedNav = screen.getByRole('navigation', { name: '主導覽' });
+    await user.click(
+      within(remountedNav).getByRole('button', { name: '我的卡包' }),
+    );
+    const reloadedRow = within(
+      screen.getByRole('list', { name: '卡片目錄列表' }),
+    )
+      .getByText('我的地方神卡')
+      .closest('li') as HTMLElement;
+    await user.click(within(reloadedRow).getByRole('button', { name: '編輯規則' }));
+
+    const editForm = screen.getByRole('form', { name: '編輯自訂卡片' });
+    const editName = within(editForm).getByLabelText('卡名');
+    await user.clear(editName);
+    await user.type(editName, '地方神卡升級版');
+    await user.click(within(editForm).getByRole('button', { name: '儲存卡片' }));
+
+    const updatedRow = within(
+      screen.getByRole('list', { name: '卡片目錄列表' }),
+    )
+      .getByText('地方神卡升級版')
+      .closest('li') as HTMLElement;
+    expect(updatedRow).toBeInTheDocument();
+
+    // Delete custom card
+    await user.click(within(updatedRow).getByRole('button', { name: '刪除' }));
+    expect(
+      within(screen.getByRole('list', { name: '卡片目錄列表' })).queryByText(
+        '地方神卡升級版',
+      ),
+    ).not.toBeInTheDocument();
+
+    // Removed from LookupView ranking
+    await user.click(
+      within(remountedNav).getByRole('button', { name: '查回饋' }),
+    );
+    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
+    expect(
+      within(
+        screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+      ).queryByText('地方神卡升級版'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('expands advanced editor section to configure switchable plans, qualifications, exclusions, and rule validity with expiration warning in LookupView', async () => {
+    const user = userEvent.setup();
+    const storage = createPrepopulatedStorage(SAMPLE_WALLET.cardIds);
+    const clock = createFixedClock('2026-07-05T12:00:00Z');
+
+    render(<App storage={storage} clock={clock} />);
+
+    const primaryNav = screen.getByRole('navigation', { name: '主導覽' });
+    await user.click(within(primaryNav).getByRole('button', { name: '我的卡包' }));
+    await user.click(screen.getByRole('button', { name: '新增自訂卡片' }));
+
+    const editor = screen.getByRole('form', { name: '新增自訂卡片' });
+
+    // Advanced section is collapsed by default
+    const advancedToggle = within(editor).getByRole('button', {
+      name: /進階設定/,
+    });
+    expect(advancedToggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(advancedToggle);
+    expect(advancedToggle).toHaveAttribute('aria-expanded', 'true');
+
+    // Basic fields
+    await user.type(within(editor).getByLabelText('卡名'), '限時活動卡');
+    await user.type(within(editor).getByLabelText('發卡行'), '活動銀行');
+
+    // Add switchable plan & qualification
+    await user.click(within(editor).getByRole('button', { name: '新增切換方案' }));
+    await user.type(within(editor).getByLabelText('切換方案 1 名稱'), '美食日');
+    await user.click(within(editor).getByRole('button', { name: '新增卡片資格' }));
+    await user.type(within(editor).getByLabelText('卡片資格 1 名稱'), '已登錄活動');
+
+    // Add bonus rule bound to plan, qualification, excluded spend, and expired validTo date
+    await user.click(within(editor).getByRole('button', { name: '新增條件加碼' }));
+    await user.type(within(editor).getByLabelText('加碼規則 1 名稱'), '暑假餐飲快閃');
+    await user.selectOptions(
+      within(editor).getByLabelText('加碼規則 1 類別'),
+      'dining',
+    );
+    const rateInput = within(editor).getByLabelText('加碼規則 1 回饋率 (%)');
+    await user.clear(rateInput);
+    await user.type(rateInput, '5');
+    await user.selectOptions(
+      within(editor).getByLabelText('加碼規則 1 切換方案'),
+      screen.getByRole('option', { name: '美食日' }),
+    );
+    await user.selectOptions(
+      within(editor).getByLabelText('加碼規則 1 卡片資格'),
+      screen.getByRole('option', { name: '已登錄活動' }),
+    );
+    await user.type(
+      within(editor).getByLabelText('加碼規則 1 效期起日'),
+      '2026-06-01',
+    );
+    await user.type(
+      within(editor).getByLabelText('加碼規則 1 效期迄日'),
+      '2026-06-30',
+    );
+    await user.click(
+      within(editor).getByLabelText('適用於非一般消費排除場景'),
+    );
+
+    await user.click(within(editor).getByRole('button', { name: '儲存卡片' }));
+
+    // Switch to LookupView -> 6% (1% base + 5% bonus), switchable plan badge & expired warning
+    await user.click(within(primaryNav).getByRole('button', { name: '查回饋' }));
+    await user.click(screen.getByRole('button', { name: '國內餐飲' }));
+
+    const topItem = within(
+      screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+    ).getAllByRole('listitem')[0];
+    expect(topItem).toHaveTextContent('限時活動卡');
+    expect(topItem).toHaveTextContent('6.0%');
+    expect(topItem).toHaveTextContent('美食日');
+    expect(topItem).toHaveTextContent('權益已過期／待確認');
+  });
+
+  it('creates a RuleOverride for a built-in card, preserves it when a newer CardCatalog is injected, flags the update, and resets in one click', async () => {
+    const user = userEvent.setup();
+    const v1Catalog: CardCatalog = {
+      version: 1,
+      updatedAt: '2026-01-01',
+      currencies: [
+        { id: 'cashback', name: '刷卡金', defaultTwdValue: 1, unitLabel: '元' },
+      ],
+      scenarios: [
+        {
+          id: 'domestic_dining',
+          label: '國內餐飲',
+          category: 'dining',
+          region: 'domestic',
+          channel: 'in_person',
+        },
+      ],
+      cards: [
+        {
+          id: 'builtin-card-a',
+          name: '內建主力卡',
+          issuer: '示範銀行',
+          version: 1,
+          verifiedAt: '2026-01-01',
+          supportedPaymentMethods: ['physical_card'],
+          rules: [
+            {
+              id: 'a-base',
+              label: '一般回饋',
+              layer: 'base',
+              ratePercent: 2,
+              currencyId: 'cashback',
+            },
+          ],
+        },
+      ],
+    };
+
+    const v2Catalog: CardCatalog = {
+      ...v1Catalog,
+      version: 2,
+      updatedAt: '2026-07-01',
+      cards: [
+        {
+          id: 'builtin-card-a',
+          name: '內建主力卡',
+          issuer: '示範銀行',
+          version: 2,
+          verifiedAt: '2026-07-01',
+          supportedPaymentMethods: ['physical_card'],
+          rules: [
+            {
+              id: 'a-base-v2',
+              label: '新版一般回饋',
+              layer: 'base',
+              ratePercent: 3.5,
+              currencyId: 'cashback',
+            },
+          ],
+        },
+      ],
+    };
+
+    const storage = createPrepopulatedStorage(['builtin-card-a']);
+    const clock = createFixedClock('2026-06-15T12:00:00Z');
+
+    const { unmount } = render(
+      <App storage={storage} clock={clock} catalog={v1Catalog} />,
+    );
+
+    // Edit built-in card to create a RuleOverride (2% -> 4.5%)
+    const nav = screen.getByRole('navigation', { name: '主導覽' });
+    await user.click(within(nav).getByRole('button', { name: '我的卡包' }));
+    const builtinRow = within(
+      screen.getByRole('list', { name: '卡片目錄列表' }),
+    )
+      .getByText('內建主力卡')
+      .closest('li') as HTMLElement;
+    await user.click(within(builtinRow).getByRole('button', { name: '編輯規則' }));
+
+    const overrideForm = screen.getByRole('form', {
+      name: '覆寫內建卡片：內建主力卡',
+    });
+    const domesticRate = within(overrideForm).getByLabelText('國內基本回饋 (%)');
+    await user.clear(domesticRate);
+    await user.type(domesticRate, '4.5');
+    await user.click(
+      within(overrideForm).getByRole('button', { name: '儲存規則覆寫' }),
+    );
+
+    // Badged as 已自訂覆寫 (not yet outdated)
+    const overriddenRow = within(
+      screen.getByRole('list', { name: '卡片目錄列表' }),
+    )
+      .getByText('內建主力卡')
+      .closest('li') as HTMLElement;
+    expect(overriddenRow).toHaveTextContent('已自訂覆寫');
+    expect(overriddenRow).not.toHaveTextContent('內建目錄已有較新版本');
+
+    // Immediate effect in LookupView
+    await user.click(within(nav).getByRole('button', { name: '查回饋' }));
+    expect(
+      within(
+        screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+      ).getAllByRole('listitem')[0],
+    ).toHaveTextContent('4.5%');
+
+    // Inject newer v2 catalog (simulating app release updating built-in catalog)
+    unmount();
+    render(<App storage={storage} clock={clock} catalog={v2Catalog} />);
+
+    // Override is preserved (still 4.5%, NOT silently overwritten by v2's 3.5%)
+    expect(
+      within(
+        screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+      ).getAllByRole('listitem')[0],
+    ).toHaveTextContent('4.5%');
+
+    // WalletView shows both 已自訂覆寫 and 內建目錄已有較新版本
+    const v2Nav = screen.getByRole('navigation', { name: '主導覽' });
+    await user.click(within(v2Nav).getByRole('button', { name: '我的卡包' }));
+    const v2Row = within(screen.getByRole('list', { name: '卡片目錄列表' }))
+      .getByText('內建主力卡')
+      .closest('li') as HTMLElement;
+    expect(v2Row).toHaveTextContent('已自訂覆寫');
+    expect(v2Row).toHaveTextContent('內建目錄已有較新版本');
+
+    // 1-click reset clears override and immediately applies v2 built-in rule (3.5%)
+    await user.click(
+      within(v2Row).getByRole('button', { name: '還原為最新內建規則' }),
+    );
+    const resetRow = within(screen.getByRole('list', { name: '卡片目錄列表' }))
+      .getByText('內建主力卡')
+      .closest('li') as HTMLElement;
+    expect(resetRow).not.toHaveTextContent('已自訂覆寫');
+    expect(resetRow).not.toHaveTextContent('內建目錄已有較新版本');
+
+    await user.click(within(v2Nav).getByRole('button', { name: '查回饋' }));
+    expect(
+      within(
+        screen.getByRole('list', { name: '推薦刷卡組合前三名' }),
+      ).getAllByRole('listitem')[0],
+    ).toHaveTextContent('3.5%');
+  });
 });

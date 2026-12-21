@@ -186,7 +186,7 @@ export interface CardDefinition {
   id: string;
   name: string;
   issuer: string;
-  version: number;
+  version?: number;
   verifiedAt: string;
   supportedPaymentMethods: PaymentMethod[];
   switchablePlans?: SwitchablePlan[];
@@ -194,6 +194,35 @@ export interface CardDefinition {
   foreignTransactionFeePercent?: number;
   foreignFeeWaivedPaymentMethods?: PaymentMethod[];
   rules: RewardRule[];
+}
+
+export interface RuleOverride {
+  cardId: string;
+  baseCatalogVersion: number;
+  baseCardVersion: number;
+  updatedAt: string;
+  card: CardDefinition;
+}
+
+export type RuleOverrideMap = Record<string, RuleOverride>;
+
+export interface CardCatalogStatus {
+  isCustom: boolean;
+  isOverridden: boolean;
+  hasNewerBuiltInVersion: boolean;
+  builtInVersion?: number;
+  baseCardVersion?: number;
+  baseCatalogVersion?: number;
+}
+
+export interface EffectiveCatalogResult {
+  catalog: CardCatalog;
+  cardStatuses: Record<string, CardCatalogStatus>;
+}
+
+export interface CardValidationResult {
+  valid: boolean;
+  errors: string[];
 }
 
 export interface CardCatalog {

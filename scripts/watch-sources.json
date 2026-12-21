@@ -3,11 +3,17 @@
   "bankOverviewSources": [
     {
       "issuer": "國泰世華",
-      "url": "https://www.cathaybk.com.tw/cathaybk/personal/credit-card/card/introduction/"
+      "url": "https://www.cathaybk.com.tw/cathaybk/personal/credit-card/card/introduction/",
+      "fallbackUrls": [
+        "https://www.cardu.com.tw/card/bank_info.php?bi_pk=13"
+      ]
     },
     {
       "issuer": "玉山銀行",
-      "url": "https://www.esunbank.com/zh-tw/personal/credit-card/intro/card-list"
+      "url": "https://www.esunbank.com.tw/bank/personal/credit-card/intro/bank-card",
+      "fallbackUrls": [
+        "https://www.cardu.com.tw/card/bank_info.php?bi_pk=72"
+      ]
     },
     {
       "issuer": "台新銀行",
@@ -23,7 +29,10 @@
     },
     {
       "issuer": "聯邦銀行",
-      "url": "https://card.ubot.com.tw/eCardWeb/cardInfo.aspx"
+      "url": "https://card.ubot.com.tw/eCardWeb/cardInfo.aspx",
+      "fallbackUrls": [
+        "https://www.cardu.com.tw/card/bank_info.php?bi_pk=67"
+      ]
     },
     {
       "issuer": "星展銀行",
@@ -31,7 +40,10 @@
     },
     {
       "issuer": "中國信託",
-      "url": "https://www.ctbcbank.com/twrbo/zh_tw/cc_index.html"
+      "url": "https://www.ctbcbank.com/twrbo/zh_tw/cc_index.html",
+      "fallbackUrls": [
+        "https://www.cardu.com.tw/card/bank_info.php?bi_pk=79"
+      ]
     },
     {
       "issuer": "匯豐銀行",
@@ -51,7 +63,10 @@
     },
     {
       "issuer": "樂天信用卡",
-      "url": "https://card.rakuten.com.tw/"
+      "url": "https://card.rakuten.com.tw/",
+      "fallbackUrls": [
+        "https://www.cardu.com.tw/card/bank_info.php?bi_pk=92"
+      ]
     },
     {
       "issuer": "遠東商銀",

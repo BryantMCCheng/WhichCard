@@ -2191,7 +2191,7 @@ export const SEED_CARD_CATALOG: CardCatalog = {
       issuer: '玉山銀行',
       version: CATALOG_VERSION,
       verifiedAt: VERIFIED_DATE,
-      officialUrl: 'https://www.esunbank.com/zh-tw/personal/credit-card/intro/card-list',
+      officialUrl: 'https://www.esunbank.com.tw/bank/personal/credit-card/intro/bank-card',
       supportedPaymentMethods: ['physical_card', 'online_card', 'apple_pay', 'google_pay'],
       qualifications: [
         {
@@ -2358,7 +2358,7 @@ export const SEED_CARD_CATALOG: CardCatalog = {
       issuer: '玉山銀行',
       version: CATALOG_VERSION,
       verifiedAt: VERIFIED_DATE,
-      officialUrl: 'https://www.esunbank.com/zh-tw/personal/credit-card/intro/card-list',
+      officialUrl: 'https://www.esunbank.com.tw/bank/personal/credit-card/intro/bank-card',
       supportedPaymentMethods: ['physical_card', 'online_card', 'apple_pay', 'google_pay'],
       rules: [
         {

@@ -91,6 +91,29 @@ async function fetchPage(url) {
   }
 }
 
+async function fetchWithFallbacks(primaryUrl, fallbackUrls = []) {
+  const candidates = [primaryUrl, ...fallbackUrls.filter((u) => u && u !== primaryUrl)];
+  const attempts = [];
+  for (let i = 0; i < candidates.length; i += 1) {
+    const url = candidates[i];
+    const result = await fetchPage(url);
+    if (result.ok) {
+      return {
+        ok: true,
+        activeUrl: url,
+        usedFallback: i > 0,
+        primaryError: i > 0 ? attempts[0]?.error : undefined,
+        ...result,
+      };
+    }
+    attempts.push({ url, error: result.error });
+  }
+  return {
+    ok: false,
+    error: attempts.map((a) => `${a.url} (${a.error})`).join('；'),
+  };
+}
+
 function loadPreviousState() {
   if (!fs.existsSync(STATE_PATH)) {
     return { lastRunDate: null, sources: {} };
@@ -132,8 +155,19 @@ async function main() {
 
   // Deduplicate URLs to monitor across both bank overviews and card officialUrls.
   const urlMeta = new Map();
+  const issuerFallbacks = new Map();
   for (const src of sourcesConfig.bankOverviewSources) {
-    urlMeta.set(src.url, { url: src.url, issuer: src.issuer, isOverview: true, cardNames: [] });
+    const fallbacks = Array.isArray(src.fallbackUrls) ? src.fallbackUrls : [];
+    if (fallbacks.length > 0) {
+      issuerFallbacks.set(src.issuer, fallbacks);
+    }
+    urlMeta.set(src.url, {
+      url: src.url,
+      issuer: src.issuer,
+      isOverview: true,
+      fallbackUrls: fallbacks,
+      cardNames: [],
+    });
   }
   for (const card of cards) {
     if (!card.officialUrl) continue;
@@ -141,6 +175,7 @@ async function main() {
       url: card.officialUrl,
       issuer: card.issuer,
       isOverview: false,
+      fallbackUrls: issuerFallbacks.get(card.issuer) ?? [],
       cardNames: [],
     };
     existing.cardNames.push(card.name);
@@ -150,29 +185,54 @@ async function main() {
   const nextSources = { ...prevState.sources };
   const changedPages = [];
   const candidateNewCards = [];
+  const fallbackSources = [];
   const fetchFailures = [];
 
   for (const meta of urlMeta.values()) {
-    const result = await fetchPage(meta.url);
+    const result = await fetchWithFallbacks(meta.url, meta.fallbackUrls);
     if (!result.ok) {
       fetchFailures.push({ ...meta, error: result.error });
       continue;
     }
+
+    if (result.usedFallback) {
+      fallbackSources.push({
+        issuer: meta.issuer,
+        primaryUrl: meta.url,
+        activeUrl: result.activeUrl,
+        primaryError: result.primaryError,
+      });
+    }
+
     const prev = prevState.sources[meta.url];
+    const comparable = prev && prev.activeUrl === result.activeUrl;
     nextSources[meta.url] = {
       hash: result.hash,
       length: result.length,
       keywords: result.keywords,
+      activeUrl: result.activeUrl,
+      usedFallback: result.usedFallback,
       checkedAt: today,
     };
 
-    if (!isInitialBaseline && prev && prev.hash !== result.hash) {
+    if (!isInitialBaseline && comparable && prev.hash !== result.hash) {
       const prevKeywords = new Set(prev.keywords ?? []);
       const addedKeywords = result.keywords.filter((kw) => !prevKeywords.has(kw));
-      changedPages.push({ ...meta, prevHash: prev.hash, newHash: result.hash, addedKeywords });
+      changedPages.push({
+        ...meta,
+        activeUrl: result.activeUrl,
+        usedFallback: result.usedFallback,
+        prevHash: prev.hash,
+        newHash: result.hash,
+        addedKeywords,
+      });
       if (meta.isOverview && addedKeywords.length > 0) {
         for (const kw of addedKeywords) {
-          candidateNewCards.push({ issuer: meta.issuer, keyword: kw, url: meta.url });
+          candidateNewCards.push({
+            issuer: meta.issuer,
+            keyword: kw,
+            url: result.activeUrl,
+          });
         }
       }
     }
@@ -190,7 +250,7 @@ async function main() {
     `# WhichCard 每日權益監控報告（${today}）`,
     '',
     `- 目前收錄卡片數：**${cards.length} 張**`,
-    `- 監控來源數：**${urlMeta.size} 個網址**`,
+    `- 監控來源數：**${urlMeta.size} 個網址**（成功：**${urlMeta.size - fetchFailures.length}**／備援生效：**${fallbackSources.length}**／失敗：**${fetchFailures.length}**）`,
     `- 狀態：**${isInitialBaseline ? '已建立基準快照（Baseline）' : '已完成每日比對'}**`,
     '',
   ];
@@ -212,10 +272,11 @@ async function main() {
   }
 
   if (changedPages.length > 0) {
-    lines.push('## 偵測到內容異動的官方頁面');
+    lines.push('## 偵測到內容異動的官方／備援頁面');
     for (const p of changedPages) {
       const targetLabel = p.cardNames.length > 0 ? p.cardNames.join('、') : `${p.issuer} 信用卡總覽`;
-      lines.push(`- **${targetLabel}**：${p.url}（雜湊 \`${p.prevHash}\` → \`${p.newHash}\`）`);
+      const sourceNote = p.usedFallback ? '（備援來源）' : '';
+      lines.push(`- **${targetLabel}**${sourceNote}：${p.activeUrl}（雜湊 \`${p.prevHash}\` → \`${p.newHash}\`）`);
       if (p.addedKeywords.length > 0) {
         lines.push(`  - 新增關鍵字：${p.addedKeywords.slice(0, 10).join('、')}`);
       }
@@ -231,10 +292,18 @@ async function main() {
     lines.push('');
   }
 
+  if (fallbackSources.length > 0) {
+    lines.push('## 已自動切換至備援來源');
+    for (const fb of fallbackSources) {
+      lines.push(`- **${fb.issuer}**：主網址無法抓取（${fb.primaryError}），已改用備援 ${fb.activeUrl}`);
+    }
+    lines.push('');
+  }
+
   if (fetchFailures.length > 0) {
-    lines.push('## 無法直接抓取之來源（可能為防爬蟲／JS 渲染）');
+    lines.push('## 無法直接抓取之來源（主備援皆失敗）');
     for (const f of fetchFailures) {
-      lines.push(`- ${f.issuer}（${f.url}）：${f.error}`);
+      lines.push(`- ${f.issuer}：${f.error}`);
     }
     lines.push('');
   }

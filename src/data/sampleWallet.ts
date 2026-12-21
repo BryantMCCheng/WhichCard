@@ -1,5 +1,11 @@
 import type { Wallet } from '../domain';
 
 export const SAMPLE_WALLET: Wallet = {
-  cardIds: ['cathay-cube', 'taishin-gogo', 'fubon-j', 'esun-unicard'],
+  cardIds: [
+    'cathay-cube',
+    'esun-ubear',
+    'sinopac-sport',
+    'dbs-eco',
+    'hsbc-travel-signature',
+  ],
 };

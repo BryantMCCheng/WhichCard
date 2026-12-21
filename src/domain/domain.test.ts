@@ -393,9 +393,10 @@ describe('Core Domain Seam: evaluateRewards', () => {
     });
     expect(diningResult.topCombos).toHaveLength(3);
     expect(diningResult.topCombos[0]).toMatchObject({
-      cardName: '國泰世華 CUBE 卡',
-      effectiveReturnRate: 3.3,
-      currencyName: '小樹點',
+      cardName: '永豐 SPORT 卡',
+      paymentMethod: 'apple_pay',
+      effectiveReturnRate: 5,
+      currencyName: '豐點',
     });
 
     const onlineResult = evaluateRewards({
@@ -404,9 +405,10 @@ describe('Core Domain Seam: evaluateRewards', () => {
       wallet: SAMPLE_WALLET,
     });
     expect(onlineResult.topCombos[0]).toMatchObject({
-      cardName: '台新 @GoGo 卡',
-      effectiveReturnRate: 3.8,
-      currencyName: '台新 Point',
+      cardName: '永豐 SPORT 卡',
+      paymentMethod: 'apple_pay',
+      effectiveReturnRate: 5,
+      currencyName: '豐點',
     });
 
     const cvsResult = evaluateRewards({
@@ -415,9 +417,9 @@ describe('Core Domain Seam: evaluateRewards', () => {
       wallet: SAMPLE_WALLET,
     });
     expect(cvsResult.topCombos[0]).toMatchObject({
-      cardName: '玉山 Unicard',
+      cardName: '玉山 U Bear 信用卡',
       paymentMethod: 'line_pay',
-      effectiveReturnRate: 3.5,
+      effectiveReturnRate: 3,
       currencyName: '刷卡金',
     });
 
@@ -427,9 +429,10 @@ describe('Core Domain Seam: evaluateRewards', () => {
       wallet: SAMPLE_WALLET,
     });
     expect(foreignResult.topCombos[0]).toMatchObject({
-      cardName: '台北富邦 J 卡',
-      effectiveReturnRate: 3.5,
-      currencyName: 'LINE POINTS',
+      cardName: '永豐 SPORT 卡',
+      paymentMethod: 'apple_pay',
+      effectiveReturnRate: 5,
+      currencyName: '豐點',
     });
   });
 
@@ -1320,7 +1323,7 @@ describe('Core Domain Seam: Wallet persistence and operations', () => {
 
     expect(
       searchCardCatalog(SEED_CARD_CATALOG, '台新').map((c) => c.id),
-    ).toEqual(['taishin-gogo']);
+    ).toEqual(['taishin-richart']);
 
     // Space-tolerant match: 'j卡' matches '台北富邦 J 卡'
     expect(
@@ -2822,6 +2825,10 @@ describe('Core Domain Seam: Currency valuation persistence and resolution', () =
       'line_points',
       'tree_points',
       'taishin_points',
+      'esun_epoint',
+      'sinopac_feng_points',
+      'costco_dollars',
+      'cash_points',
       'miles',
       'promo_points',
     ]);
@@ -2864,6 +2871,10 @@ describe('Core Domain Seam: Currency valuation persistence and resolution', () =
       line_points: 1,
       tree_points: 0.5,
       taishin_points: 1,
+      esun_epoint: 1,
+      sinopac_feng_points: 1,
+      costco_dollars: 1,
+      cash_points: 1,
       miles: 0.7,
       promo_points: 1,
     });
@@ -4022,6 +4033,270 @@ describe('JSON backup export, validation, and restore', () => {
       expect(deduped.backup.wallet.cardIds).toEqual(['card-a', 'card-b']);
       expect(deduped.summary.ownedCardCount).toBe(2);
     }
+  });
+});
+
+describe('Core Domain Seam: Taiwan Flagship Catalog & Checkout Regressions (#11)', () => {
+  it('ships 15 valid curated flagship Taiwan credit cards with version, verifiedAt, and rule validity metadata', () => {
+    expect(SEED_CARD_CATALOG.cards).toHaveLength(15);
+
+    const cardIds = SEED_CARD_CATALOG.cards.map((c) => c.id);
+    expect(cardIds).toEqual(
+      expect.arrayContaining([
+        'cathay-cube',
+        'taishin-richart',
+        'esun-unicard',
+        'esun-ubear',
+        'sinopac-dawho',
+        'sinopac-multi-currency',
+        'sinopac-sport',
+        'fubon-j',
+        'fubon-costco',
+        'ubot-jihe',
+        'ubot-linepoint',
+        'dbs-eco',
+        'ctbc-linepay',
+        'hsbc-liveplus-diamond',
+        'hsbc-travel-signature',
+      ]),
+    );
+
+    for (const card of SEED_CARD_CATALOG.cards) {
+      expect(validateCardDefinition(card)).toEqual({
+        valid: true,
+        errors: [],
+      });
+      expect(card.version).toBeGreaterThanOrEqual(2);
+      expect(card.verifiedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(
+        card.rules.some(
+          (rule) => Boolean(rule.validity?.validFrom) && Boolean(rule.validity?.validTo),
+        ),
+      ).toBe(true);
+    }
+
+    expect(SAMPLE_WALLET.cardIds).toEqual([
+      'cathay-cube',
+      'esun-ubear',
+      'sinopac-sport',
+      'dbs-eco',
+      'hsbc-travel-signature',
+    ]);
+  });
+
+  it('ships all 16 curated Taiwan merchants with accurate category inheritance, aliases, exclusions, and acceptance', () => {
+    const merchantIds = (SEED_CARD_CATALOG.merchants ?? []).map((m) => m.id);
+    expect(merchantIds).toEqual(
+      expect.arrayContaining([
+        'px-mart',
+        'seven-eleven',
+        'family-mart',
+        'costco',
+        'starbucks',
+        'mcdonalds',
+        'shopee',
+        'momo',
+        'pchome',
+        'uber-eats',
+        'foodpanda',
+        'netflix',
+        'japan-in-store',
+        'thsr',
+        'cpc',
+        'utilities',
+      ]),
+    );
+
+    expect(searchScenarios('全聯', SEED_CARD_CATALOG).matches[0]?.merchant?.id).toBe('px-mart');
+    expect(searchScenarios('小七', SEED_CARD_CATALOG).matches[0]?.merchant?.id).toBe('seven-eleven');
+    expect(searchScenarios('全家', SEED_CARD_CATALOG).matches[0]?.merchant?.id).toBe('family-mart');
+    expect(searchScenarios('costco', SEED_CARD_CATALOG).matches[0]?.merchant?.id).toBe('costco');
+    expect(searchScenarios('sbux', SEED_CARD_CATALOG).matches[0]?.merchant?.id).toBe('starbucks');
+    expect(searchScenarios('麥當勞', SEED_CARD_CATALOG).matches[0]?.merchant?.id).toBe('mcdonalds');
+    expect(searchScenarios('網飛', SEED_CARD_CATALOG).matches[0]?.merchant?.id).toBe('netflix');
+    expect(searchScenarios('jp', SEED_CARD_CATALOG).matches[0]?.merchant?.id).toBe('japan-in-store');
+    expect(searchScenarios('高鐵', SEED_CARD_CATALOG).matches[0]?.merchant?.id).toBe('thsr');
+    expect(searchScenarios('中油', SEED_CARD_CATALOG).matches[0]?.merchant?.id).toBe('cpc');
+    expect(searchScenarios('水電', SEED_CARD_CATALOG).matches[0]?.merchant?.id).toBe('utilities');
+  });
+
+  it('passes real-world Taiwan checkout regressions across exclusions, mobile pay, switchable plans, cap reranking, foreign fees, and miles valuation', () => {
+    const clock = createFixedClock('2026-12-20T12:00:00Z');
+
+    // 1. 全聯福利中心：排除 LINE Pay / 街口支付，CUBE 集精選 2% 與 Unicard 全支付 3% 有效
+    const pxScenario = searchScenarios('全聯', SEED_CARD_CATALOG).matches[0]!.scenario;
+    const pxLinePay = evaluateRewards({
+      scenario: pxScenario,
+      catalog: SEED_CARD_CATALOG,
+      wallet: SAMPLE_WALLET,
+      paymentMethodFilter: 'line_pay',
+      clock,
+    });
+    expect(pxLinePay.topCombos).toEqual([]);
+
+    const pxJk = evaluateRewards({
+      scenario: pxScenario,
+      catalog: SEED_CARD_CATALOG,
+      wallet: SAMPLE_WALLET,
+      paymentMethodFilter: 'jkopay',
+      clock,
+    });
+    expect(pxJk.topCombos).toEqual([]);
+
+    const pxSample = evaluateRewards({
+      scenario: pxScenario,
+      catalog: SEED_CARD_CATALOG,
+      wallet: SAMPLE_WALLET,
+      clock,
+    });
+    expect(pxSample.topCombos[0]).toMatchObject({
+      cardId: 'cathay-cube',
+      paymentMethod: 'physical_card',
+      effectiveReturnRate: 2,
+      requiresSwitchablePlan: true,
+      switchablePlanName: '集精選',
+    });
+    expect(pxSample.topCombos[1]?.effectiveReturnRate).toBe(0);
+    expect(pxSample.topCombos[1]?.generalSpendExcluded).toBe(true);
+
+    const pxWithUnicard = evaluateRewards({
+      scenario: pxScenario,
+      catalog: SEED_CARD_CATALOG,
+      wallet: { cardIds: ['cathay-cube', 'esun-unicard'] },
+      clock,
+    });
+    expect(pxWithUnicard.topCombos[0]).toMatchObject({
+      cardId: 'esun-unicard',
+      paymentMethod: 'pxpay',
+      effectiveReturnRate: 3,
+      requiresSwitchablePlan: true,
+      switchablePlanName: '簡單選',
+    });
+
+    // 2. 7-ELEVEN：行動支付（U Bear LINE Pay 3%）勝過實體卡（CUBE 集精選 2%）
+    const sevenScenario = searchScenarios('7-11', SEED_CARD_CATALOG).matches[0]!.scenario;
+    const sevenResult = evaluateRewards({
+      scenario: sevenScenario,
+      catalog: SEED_CARD_CATALOG,
+      wallet: SAMPLE_WALLET,
+      clock,
+    });
+    expect(sevenResult.topCombos[0]).toMatchObject({
+      cardId: 'esun-ubear',
+      paymentMethod: 'line_pay',
+      effectiveReturnRate: 3,
+    });
+    expect(sevenResult.topCombos[1]).toMatchObject({
+      cardId: 'cathay-cube',
+      paymentMethod: 'physical_card',
+      effectiveReturnRate: 2,
+      requiresSwitchablePlan: true,
+      switchablePlanName: '集精選',
+    });
+
+    // 3. 切換方案提示：CUBE / 台新 Richart / 玉山 Unicard
+    const diningScenario = SEED_CARD_CATALOG.scenarios.find((s) => s.id === 'domestic_dining')!;
+    const planCardsResult = evaluateRewards({
+      scenario: diningScenario,
+      catalog: SEED_CARD_CATALOG,
+      wallet: { cardIds: ['cathay-cube', 'taishin-richart', 'esun-unicard'] },
+      clock,
+    });
+    expect(planCardsResult.topCombos.find((c) => c.cardId === 'taishin-richart')).toMatchObject({
+      requiresSwitchablePlan: true,
+      switchablePlanName: 'Pay 著刷',
+      effectiveReturnRate: 3.8,
+    });
+    expect(planCardsResult.topCombos.find((c) => c.cardId === 'cathay-cube')).toMatchObject({
+      requiresSwitchablePlan: true,
+      switchablePlanName: '樂饗購',
+      effectiveReturnRate: 3,
+    });
+    expect(planCardsResult.topCombos.find((c) => c.cardId === 'esun-unicard')).toMatchObject({
+      requiresSwitchablePlan: true,
+      switchablePlanName: '簡單選',
+      effectiveReturnRate: 3,
+    });
+
+    // 4. 大額買筆電（NT$50,000）觸發低封頂高趴卡截斷重排
+    const onlineScenario = SEED_CARD_CATALOG.scenarios.find((s) => s.id === 'online_shopping')!;
+    const smallOnline = evaluateRewards({
+      scenario: onlineScenario,
+      catalog: SEED_CARD_CATALOG,
+      wallet: SAMPLE_WALLET,
+      clock,
+    });
+    expect(smallOnline.topCombos[0]).toMatchObject({
+      cardId: 'sinopac-sport',
+      effectiveReturnRate: 5,
+    });
+
+    const laptop50k = evaluateRewards({
+      scenario: onlineScenario,
+      catalog: SEED_CARD_CATALOG,
+      wallet: SAMPLE_WALLET,
+      spendAmount: 50000,
+      clock,
+    });
+    expect(laptop50k.topCombos.map((c) => c.cardId)).toEqual([
+      'cathay-cube',
+      'hsbc-travel-signature',
+      'sinopac-sport',
+    ]);
+    expect(laptop50k.topCombos[0]?.estimatedRewardTwd).toBe(1500);
+    expect(laptop50k.topCombos[1]?.estimatedRewardTwd).toBeCloseTo(1111.11, 2);
+    expect(laptop50k.topCombos[2]?.estimatedRewardTwd).toBe(850);
+
+    // 5. 日本實體原始回饋排序＋1.5% 國外交易手續費提示（對比免手續費跨境掃碼）
+    const jpScenario = searchScenarios('japan', SEED_CARD_CATALOG).matches[0]!.scenario;
+    const jpWithQr = evaluateRewards({
+      scenario: jpScenario,
+      catalog: SEED_CARD_CATALOG,
+      wallet: { cardIds: ['dbs-eco', 'esun-unicard', 'esun-ubear'] },
+      clock,
+    });
+    expect(jpWithQr.topCombos[0]).toMatchObject({
+      cardId: 'dbs-eco',
+      paymentMethod: 'physical_card',
+      effectiveReturnRate: 5,
+      foreignTransactionFee: { waived: false, ratePercent: 1.5 },
+    });
+    expect(jpWithQr.topCombos[1]).toMatchObject({
+      cardId: 'esun-unicard',
+      paymentMethod: 'pxpay',
+      effectiveReturnRate: 3,
+      foreignTransactionFee: { waived: true, ratePercent: 0 },
+    });
+    expect(jpWithQr.topCombos[2]).toMatchObject({
+      cardId: 'esun-ubear',
+      paymentMethod: 'jkopay',
+      effectiveReturnRate: 3,
+      foreignTransactionFee: { waived: true, ratePercent: 0 },
+    });
+
+    // 6. 哩程卡估值調整影響排名
+    const jpDefaultMiles = evaluateRewards({
+      scenario: jpScenario,
+      catalog: SEED_CARD_CATALOG,
+      wallet: SAMPLE_WALLET,
+      clock,
+    });
+    expect(jpDefaultMiles.topCombos[0]?.cardId).toBe('dbs-eco');
+    expect(
+      jpDefaultMiles.topCombos.find((c) => c.cardId === 'hsbc-travel-signature'),
+    ).toBeUndefined();
+
+    const jpHighMiles = evaluateRewards({
+      scenario: jpScenario,
+      catalog: SEED_CARD_CATALOG,
+      wallet: SAMPLE_WALLET,
+      valuations: { miles: 0.8 },
+      clock,
+    });
+    expect(jpHighMiles.topCombos[0]).toMatchObject({
+      cardId: 'hsbc-travel-signature',
+      effectiveReturnRate: 5.3333,
+    });
   });
 });
 

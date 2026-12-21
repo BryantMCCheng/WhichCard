@@ -6,6 +6,14 @@ import {
   validateCardDefinition,
 } from './customCards';
 import {
+  loadPinnedScenarios,
+  loadSearchHistory,
+  savePinnedScenarios,
+  saveSearchHistory,
+  type PinnedScenarioEntry,
+  type SearchHistoryEntry,
+} from './lookupHistory';
+import {
   loadCardQualifications,
   saveCardQualifications,
 } from './qualifications';
@@ -40,6 +48,8 @@ export interface BackupPayload {
   ruleOverrides: RuleOverrideMap;
   customCards: CardDefinition[];
   valuations: Record<string, number>;
+  pinnedScenarios?: PinnedScenarioEntry[];
+  searchHistory?: SearchHistoryEntry[];
 }
 
 export interface BackupPreviewSummary {
@@ -50,6 +60,8 @@ export interface BackupPreviewSummary {
   customCardCount: number;
   ruleOverrideCount: number;
   valuationOverrideCount: number;
+  pinnedScenarioCount?: number;
+  searchHistoryCount?: number;
 }
 
 export type BackupParseResult =
@@ -69,6 +81,8 @@ export interface AppliedBackupState {
   ruleOverrides: RuleOverrideMap;
   customCards: CardDefinition[];
   valuations: Record<string, number>;
+  pinnedScenarios: PinnedScenarioEntry[];
+  searchHistory: SearchHistoryEntry[];
 }
 
 export function createBackupPayload(
@@ -89,6 +103,8 @@ export function createBackupPayload(
     ruleOverrides: loadRuleOverrides(storage),
     customCards: loadCustomCards(storage),
     valuations: loadCurrencyValuations(storage),
+    pinnedScenarios: loadPinnedScenarios(storage),
+    searchHistory: loadSearchHistory(storage),
   };
 }
 
@@ -303,6 +319,54 @@ export function parseAndValidateBackup(jsonString: string): BackupParseResult {
     } satisfies RuleOverride;
   }
 
+  const pinnedScenarios: PinnedScenarioEntry[] = [];
+  if (raw.pinnedScenarios !== undefined) {
+    if (!Array.isArray(raw.pinnedScenarios)) {
+      return { ok: false, error: '備份檔案的釘選場景資料格式錯誤' };
+    }
+    for (const item of raw.pinnedScenarios) {
+      if (
+        !isPlainObject(item) ||
+        typeof item.scenarioId !== 'string' ||
+        typeof item.label !== 'string'
+      ) {
+        return { ok: false, error: '備份檔案的釘選場景項目格式錯誤' };
+      }
+      pinnedScenarios.push({
+        scenarioId: item.scenarioId,
+        ...(typeof item.merchantId === 'string' && item.merchantId.trim()
+          ? { merchantId: item.merchantId }
+          : {}),
+        label: item.label,
+        pinnedAt: typeof item.pinnedAt === 'string' ? item.pinnedAt : '',
+      });
+    }
+  }
+
+  const searchHistory: SearchHistoryEntry[] = [];
+  if (raw.searchHistory !== undefined) {
+    if (!Array.isArray(raw.searchHistory)) {
+      return { ok: false, error: '備份檔案的查詢紀錄資料格式錯誤' };
+    }
+    for (const item of raw.searchHistory) {
+      if (
+        !isPlainObject(item) ||
+        typeof item.scenarioId !== 'string' ||
+        typeof item.label !== 'string'
+      ) {
+        return { ok: false, error: '備份檔案的查詢紀錄項目格式錯誤' };
+      }
+      searchHistory.push({
+        scenarioId: item.scenarioId,
+        ...(typeof item.merchantId === 'string' && item.merchantId.trim()
+          ? { merchantId: item.merchantId }
+          : {}),
+        label: item.label,
+        searchedAt: typeof item.searchedAt === 'string' ? item.searchedAt : '',
+      });
+    }
+  }
+
   const backup: BackupPayload = {
     version: BACKUP_FORMAT_VERSION,
     exportedAt: raw.exportedAt,
@@ -314,6 +378,8 @@ export function parseAndValidateBackup(jsonString: string): BackupParseResult {
     ruleOverrides,
     customCards,
     valuations,
+    ...(raw.pinnedScenarios !== undefined ? { pinnedScenarios } : {}),
+    ...(raw.searchHistory !== undefined ? { searchHistory } : {}),
   };
 
   return {
@@ -327,6 +393,8 @@ export function parseAndValidateBackup(jsonString: string): BackupParseResult {
       customCardCount: backup.customCards.length,
       ruleOverrideCount: Object.keys(backup.ruleOverrides).length,
       valuationOverrideCount: Object.keys(backup.valuations).length,
+      pinnedScenarioCount: pinnedScenarios.length,
+      searchHistoryCount: searchHistory.length,
     },
   };
 }
@@ -346,12 +414,18 @@ export function applyBackup(
   const ruleOverrides: RuleOverrideMap = { ...backup.ruleOverrides };
   const customCards: CardDefinition[] = [...backup.customCards];
   const valuations: Record<string, number> = { ...backup.valuations };
+  const pinnedScenarios: PinnedScenarioEntry[] = [
+    ...(backup.pinnedScenarios ?? []),
+  ];
+  const searchHistory: SearchHistoryEntry[] = [...(backup.searchHistory ?? [])];
 
   saveWalletState(storage, walletState);
   saveCardQualifications(storage, cardQualifications);
   saveRuleOverrides(storage, ruleOverrides);
   saveCustomCards(storage, customCards);
   saveCurrencyValuations(storage, valuations);
+  savePinnedScenarios(storage, pinnedScenarios);
+  saveSearchHistory(storage, searchHistory);
 
   return {
     walletState,
@@ -359,5 +433,7 @@ export function applyBackup(
     ruleOverrides,
     customCards,
     valuations,
+    pinnedScenarios,
+    searchHistory,
   };
 }

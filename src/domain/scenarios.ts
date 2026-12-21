@@ -18,6 +18,7 @@ export const CHANNEL_PAYMENT_METHODS: Record<SpendChannel, readonly PaymentMetho
     'line_pay',
     'jkopay',
     'pxpay',
+    'icashpay',
   ],
   online: ['online_card', 'apple_pay', 'google_pay', 'line_pay', 'jkopay'],
 };

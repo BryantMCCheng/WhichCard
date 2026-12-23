@@ -1,5 +1,5 @@
 {
-  "lastRunDate": "2026-12-22",
+  "lastRunDate": "2026-12-23",
   "cardCount": 33,
   "sources": {
     "https://www.taishinbank.com.tw/TSB/personal/credit/intro/overview/": {
@@ -21,7 +21,7 @@
       ],
       "activeUrl": "https://www.taishinbank.com.tw/TSB/personal/credit/intro/overview/",
       "usedFallback": false,
-      "checkedAt": "2026-12-22"
+      "checkedAt": "2026-12-23"
     },
     "https://dawho.tw/hot/dawhocard/": {
       "hash": "3366c5f14179ab5a",
@@ -35,7 +35,7 @@
       ],
       "activeUrl": "https://dawho.tw/hot/dawhocard/",
       "usedFallback": false,
-      "checkedAt": "2026-12-22"
+      "checkedAt": "2026-12-23"
     },
     "https://www.fubon.com/banking/personal/credit_card/introduction/introduction.htm": {
       "hash": "68cbfa2e0a44b547",
@@ -43,7 +43,7 @@
       "keywords": [],
       "activeUrl": "https://www.fubon.com/banking/personal/credit_card/introduction/introduction.htm",
       "usedFallback": false,
-      "checkedAt": "2026-12-22"
+      "checkedAt": "2026-12-23"
     },
     "https://www.dbs.com.tw/personal-zh/cards/default.page": {
       "hash": "59964c92df4fd216",
@@ -57,7 +57,7 @@
       ],
       "activeUrl": "https://www.dbs.com.tw/personal-zh/cards/default.page",
       "usedFallback": false,
-      "checkedAt": "2026-12-22"
+      "checkedAt": "2026-12-23"
     },
     "https://www.hsbc.com.tw/credit-cards/": {
       "hash": "379eee90e952e8ad",
@@ -98,7 +98,7 @@
       ],
       "activeUrl": "https://www.hsbc.com.tw/credit-cards/",
       "usedFallback": false,
-      "checkedAt": "2026-12-22"
+      "checkedAt": "2026-12-23"
     },
     "https://www.megabank.com.tw/personal/credit-card/card/overview": {
       "hash": "cba5a2177e2c8fda",
@@ -111,7 +111,7 @@
       ],
       "activeUrl": "https://www.megabank.com.tw/personal/credit-card/card/overview",
       "usedFallback": false,
-      "checkedAt": "2026-12-22"
+      "checkedAt": "2026-12-23"
     },
     "https://www.kgibank.com.tw/zh-tw/personal/credit-card": {
       "hash": "4666b3544d90a8e0",
@@ -132,7 +132,7 @@
       ],
       "activeUrl": "https://www.kgibank.com.tw/zh-tw/personal/credit-card",
       "usedFallback": false,
-      "checkedAt": "2026-12-22"
+      "checkedAt": "2026-12-23"
     },
     "https://card.firstbank.com.tw/": {
       "hash": "db8941115e88d1ab",
@@ -149,7 +149,7 @@
       ],
       "activeUrl": "https://card.firstbank.com.tw/",
       "usedFallback": false,
-      "checkedAt": "2026-12-22"
+      "checkedAt": "2026-12-23"
     },
     "https://www.feib.com.tw/creditcard/": {
       "hash": "5dd034f23c08fa09",
@@ -177,7 +177,7 @@
       ],
       "activeUrl": "https://www.sc.com/tw/credit-cards/",
       "usedFallback": false,
-      "checkedAt": "2026-12-22"
+      "checkedAt": "2026-12-23"
     },
     "https://www.nextbank.com.tw/": {
       "hash": "2dbd15071f4fe082",
@@ -185,11 +185,11 @@
       "keywords": [],
       "activeUrl": "https://www.nextbank.com.tw/",
       "usedFallback": false,
-      "checkedAt": "2026-12-22"
+      "checkedAt": "2026-12-23"
     },
     "https://www.bankchb.com/frontend/mashup.jsp?funcId=55683938": {
-      "hash": "ea73424df01a0472",
-      "length": 320809,
+      "hash": "33504ec595ca5c5d",
+      "length": 320804,
       "keywords": [
         "晶片金融卡",
         "申請信用卡",
@@ -198,42 +198,15 @@
       ],
       "activeUrl": "https://www.bankchb.com/frontend/mashup.jsp?funcId=55683938",
       "usedFallback": false,
-      "checkedAt": "2026-12-22"
+      "checkedAt": "2026-12-23"
     },
     "https://www.cathaybk.com.tw/cathaybk/personal/credit-card/card/introduction/": {
-      "hash": "d8bb25449f67b0cd",
-      "length": 2972,
-      "keywords": [
-        "COFFEE晶片聯名信用卡",
-        "KOKOicash聯名卡",
-        "KOKO一卡通金融卡",
-        "TaiwanMoney多功能晶片信用卡",
-        "eTag聯名卡",
-        "亞洲萬里通聯名卡",
-        "兆豐BT21信用卡",
-        "兆豐銀行在繼發行BT21簽帳金融卡",
-        "全台首張無實體卡號簽帳金融卡",
-        "台塑聯名卡",
-        "哪張信用卡",
-        "國泰世華悠遊聯名卡",
-        "國泰人壽聯名卡",
-        "已停發信用卡",
-        "我的信用卡",
-        "日本旅遊信用卡",
-        "樂天信用卡",
-        "淘寶推薦信用卡",
-        "滙豐旅人無限卡",
-        "瀏覽過信用卡",
-        "現金回饋御璽卡",
-        "美元雙幣信用卡",
-        "蝦皮購物聯名卡",
-        "遠東SOGO聯名卡",
-        "選擇信用卡",
-        "長榮航空聯名卡"
-      ],
-      "activeUrl": "https://www.cardu.com.tw/card/bank_info.php?bi_pk=13",
-      "usedFallback": true,
-      "checkedAt": "2026-12-21"
+      "hash": "924815b33631578d",
+      "length": 402,
+      "keywords": [],
+      "activeUrl": "https://www.cathaybk.com.tw/cathaybk/personal/credit-card/card/introduction/",
+      "usedFallback": false,
+      "checkedAt": "2026-12-23"
     },
     "https://www.esunbank.com.tw/bank/personal/credit-card/intro/bank-card": {
       "hash": "93b8c55ad3a56ba6",
@@ -284,13 +257,12 @@
       ],
       "activeUrl": "https://www.esunbank.com.tw/bank/personal/credit-card/intro/bank-card",
       "usedFallback": false,
-      "checkedAt": "2026-12-22"
+      "checkedAt": "2026-12-23"
     },
     "https://card.ubot.com.tw/eCardWeb/cardInfo.aspx": {
-      "hash": "212dbb0b50372a23",
+      "hash": "2c6c781fa8eb8953",
       "length": 4246,
       "keywords": [
-        "10大網購信用卡",
         "City悠遊聯名卡",
         "MaiCoin聯名卡",
         "Speedy感應式聯名卡",
@@ -298,6 +270,7 @@
         "Wave聯名卡",
         "base聯名卡",
         "兆豐BT21信用卡",
+        "兆豐銀行在繼發行BT21簽帳金融卡",
         "凱撒大飯店聯名卡",
         "出國必備信用卡",
         "加油聯名卡",
@@ -353,12 +326,13 @@
       ],
       "activeUrl": "https://www.cardu.com.tw/card/bank_info.php?bi_pk=67",
       "usedFallback": true,
-      "checkedAt": "2026-12-21"
+      "checkedAt": "2026-12-23"
     },
     "https://www.ctbcbank.com/twrbo/zh_tw/cc_index.html": {
-      "hash": "5cab6c6fe5947cde",
-      "length": 4111,
+      "hash": "00eb440c2793989c",
+      "length": 4128,
       "keywords": [
+        "2026推薦信用卡",
         "ANA聯名卡",
         "Agoda聯名卡",
         "LEXUS聯名卡",
@@ -372,6 +346,7 @@
         "uniopen聯名卡",
         "三商百貨聯名卡",
         "上闔屋聯名卡",
+        "中信uniopen聯名卡",
         "中信兄弟聯名卡",
         "中國信託紅利御璽卡",
         "中油聯名卡",
@@ -417,16 +392,18 @@
       ],
       "activeUrl": "https://www.cardu.com.tw/card/bank_info.php?bi_pk=79",
       "usedFallback": true,
-      "checkedAt": "2026-12-21"
+      "checkedAt": "2026-12-23"
     },
     "https://card.rakuten.com.tw/": {
-      "hash": "18e94ff7acc18ac6",
-      "length": 2209,
+      "hash": "8dce30ec0c148719",
+      "length": 2237,
       "keywords": [
         "12張旅遊聯名卡",
+        "2026推薦信用卡",
         "兆豐BT21信用卡",
         "兆豐銀行在繼發行BT21簽帳金融卡",
         "全台首張無實體卡號簽帳金融卡",
+        "卡優申辦永豐指定信用卡",
         "台灣樂天信用卡",
         "哪張信用卡",
         "已停發信用卡",
@@ -442,7 +419,7 @@
       ],
       "activeUrl": "https://www.cardu.com.tw/card/bank_info.php?bi_pk=92",
       "usedFallback": true,
-      "checkedAt": "2026-12-21"
+      "checkedAt": "2026-12-23"
     }
   }
 }

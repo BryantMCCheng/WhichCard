@@ -1,5 +1,5 @@
 {
-  "lastRunDate": "2026-12-23",
+  "lastRunDate": "2026-12-24",
   "cardCount": 33,
   "sources": {
     "https://www.taishinbank.com.tw/TSB/personal/credit/intro/overview/": {
@@ -21,11 +21,11 @@
       ],
       "activeUrl": "https://www.taishinbank.com.tw/TSB/personal/credit/intro/overview/",
       "usedFallback": false,
-      "checkedAt": "2026-12-23"
+      "checkedAt": "2026-12-24"
     },
     "https://dawho.tw/hot/dawhocard/": {
-      "hash": "3366c5f14179ab5a",
-      "length": 2766,
+      "hash": "53ce468ab750d550",
+      "length": 2768,
       "keywords": [
         "新戶申辦指定信用卡",
         "永傳世界卡",
@@ -35,7 +35,7 @@
       ],
       "activeUrl": "https://dawho.tw/hot/dawhocard/",
       "usedFallback": false,
-      "checkedAt": "2026-12-23"
+      "checkedAt": "2026-12-24"
     },
     "https://www.fubon.com/banking/personal/credit_card/introduction/introduction.htm": {
       "hash": "68cbfa2e0a44b547",
@@ -43,7 +43,7 @@
       "keywords": [],
       "activeUrl": "https://www.fubon.com/banking/personal/credit_card/introduction/introduction.htm",
       "usedFallback": false,
-      "checkedAt": "2026-12-23"
+      "checkedAt": "2026-12-24"
     },
     "https://www.dbs.com.tw/personal-zh/cards/default.page": {
       "hash": "59964c92df4fd216",
@@ -57,7 +57,7 @@
       ],
       "activeUrl": "https://www.dbs.com.tw/personal-zh/cards/default.page",
       "usedFallback": false,
-      "checkedAt": "2026-12-23"
+      "checkedAt": "2026-12-24"
     },
     "https://www.hsbc.com.tw/credit-cards/": {
       "hash": "379eee90e952e8ad",
@@ -98,7 +98,7 @@
       ],
       "activeUrl": "https://www.hsbc.com.tw/credit-cards/",
       "usedFallback": false,
-      "checkedAt": "2026-12-23"
+      "checkedAt": "2026-12-24"
     },
     "https://www.megabank.com.tw/personal/credit-card/card/overview": {
       "hash": "cba5a2177e2c8fda",
@@ -111,7 +111,7 @@
       ],
       "activeUrl": "https://www.megabank.com.tw/personal/credit-card/card/overview",
       "usedFallback": false,
-      "checkedAt": "2026-12-23"
+      "checkedAt": "2026-12-24"
     },
     "https://www.kgibank.com.tw/zh-tw/personal/credit-card": {
       "hash": "4666b3544d90a8e0",
@@ -132,7 +132,7 @@
       ],
       "activeUrl": "https://www.kgibank.com.tw/zh-tw/personal/credit-card",
       "usedFallback": false,
-      "checkedAt": "2026-12-23"
+      "checkedAt": "2026-12-24"
     },
     "https://card.firstbank.com.tw/": {
       "hash": "db8941115e88d1ab",
@@ -149,7 +149,7 @@
       ],
       "activeUrl": "https://card.firstbank.com.tw/",
       "usedFallback": false,
-      "checkedAt": "2026-12-23"
+      "checkedAt": "2026-12-24"
     },
     "https://www.feib.com.tw/creditcard/": {
       "hash": "5dd034f23c08fa09",
@@ -177,7 +177,7 @@
       ],
       "activeUrl": "https://www.sc.com/tw/credit-cards/",
       "usedFallback": false,
-      "checkedAt": "2026-12-23"
+      "checkedAt": "2026-12-24"
     },
     "https://www.nextbank.com.tw/": {
       "hash": "2dbd15071f4fe082",
@@ -185,7 +185,7 @@
       "keywords": [],
       "activeUrl": "https://www.nextbank.com.tw/",
       "usedFallback": false,
-      "checkedAt": "2026-12-23"
+      "checkedAt": "2026-12-24"
     },
     "https://www.bankchb.com/frontend/mashup.jsp?funcId=55683938": {
       "hash": "33504ec595ca5c5d",
@@ -198,7 +198,7 @@
       ],
       "activeUrl": "https://www.bankchb.com/frontend/mashup.jsp?funcId=55683938",
       "usedFallback": false,
-      "checkedAt": "2026-12-23"
+      "checkedAt": "2026-12-24"
     },
     "https://www.cathaybk.com.tw/cathaybk/personal/credit-card/card/introduction/": {
       "hash": "924815b33631578d",
@@ -206,7 +206,7 @@
       "keywords": [],
       "activeUrl": "https://www.cathaybk.com.tw/cathaybk/personal/credit-card/card/introduction/",
       "usedFallback": false,
-      "checkedAt": "2026-12-23"
+      "checkedAt": "2026-12-24"
     },
     "https://www.esunbank.com.tw/bank/personal/credit-card/intro/bank-card": {
       "hash": "93b8c55ad3a56ba6",
@@ -257,7 +257,7 @@
       ],
       "activeUrl": "https://www.esunbank.com.tw/bank/personal/credit-card/intro/bank-card",
       "usedFallback": false,
-      "checkedAt": "2026-12-23"
+      "checkedAt": "2026-12-24"
     },
     "https://card.ubot.com.tw/eCardWeb/cardInfo.aspx": {
       "hash": "2c6c781fa8eb8953",
